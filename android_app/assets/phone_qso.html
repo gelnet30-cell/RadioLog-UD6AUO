@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f2124">
+<title>Полевой журнал UD6AUO</title>
+<style>
+  :root {
+    --bg: #1f2124; --panel: #26282c; --field: #2d3035;
+    --border: #3a3e44; --fg: #e4e6e8; --muted: #9aa1a9;
+    --accent: #6cb6ff; --error: #ff7b72; --ok: #7fd18b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 12px; background: var(--bg); color: var(--fg);
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  h1 { font-size: 20px; margin: 0 0 4px; color: var(--accent); }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 12px; }
+  fieldset {
+    border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px; margin: 0 0 12px; background: var(--panel);
+  }
+  legend { color: var(--accent); font-size: 14px; padding: 0 6px; }
+  label { display: block; color: var(--muted); font-size: 13px; margin: 8px 0 3px; }
+  input, select, textarea {
+    width: 100%; padding: 10px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--field);
+    color: var(--fg); font: inherit; font-size: 16px;
+  }
+  textarea { min-height: 70px; resize: vertical; }
+  .row { display: flex; gap: 8px; }
+  .row > * { flex: 1; min-width: 0; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  button {
+    padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--field); color: var(--fg); font: inherit; font-size: 15px;
+  }
+  button:active { opacity: .7; }
+  button.primary { background: #2f6fb5; border-color: #2f6fb5; font-weight: 600; }
+  button.chip { padding: 7px 10px; font-size: 14px; }
+  button.mini { padding: 1px 7px; font-size: 11px; vertical-align: middle; }
+  .actions { display: flex; gap: 8px; margin-top: 12px; }
+  .actions button { flex: 1; }
+  ul { list-style: none; padding: 0; margin: 6px 0 0; }
+  li {
+    background: var(--field); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px; margin-bottom: 6px;
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  }
+  li span { flex: 1; }
+  li button { padding: 6px 9px; font-size: 14px; }
+  #status { min-height: 22px; color: var(--muted); font-size: 14px; margin-top: 10px; }
+  #status.error { color: var(--error); }
+  #status.ok { color: var(--ok); }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<h1>Полевой журнал UD6AUO</h1>
+<div class="sub">QSO копятся на телефоне; дома отправляются в журнал по Wi‑Fi</div>
+
+<fieldset>
+  <legend>Новое QSO</legend>
+  <label for="call">Позывной *</label>
+  <input id="call" autocomplete="off" autocapitalize="characters" placeholder="R1ABC/P">
+
+  <div class="row">
+    <div><label for="date">Дата UTC *</label><input id="date" type="date"></div>
+    <div>
+      <label for="time">Время UTC
+        <button type="button" id="autoTimeBtn" class="mini" title="Вернуть автоматическое время">авто</button>
+      </label>
+      <input id="time" placeholder="14:32" inputmode="numeric">
+    </div>
+  </div>
+  <div class="hint" id="timeHint">Время идёт автоматически. Начните вводить вручную — авто остановится.</div>
+
+  <label for="band">Диапазон *</label>
+  <select id="band">
+    <option>160m</option><option>80m</option><option>40m</option>
+    <option>30m</option><option>20m</option><option>17m</option>
+    <option>15m</option><option>12m</option><option>10m</option>
+    <option>6m</option><option>4m</option><option>2m</option>
+    <option>70cm</option>
+  </select>
+  <div class="chips" id="bandChips"></div>
+
+  <label for="freq">Частота, МГц</label>
+  <input id="freq" inputmode="decimal" placeholder="14.074">
+
+  <label for="mode">Мода *</label>
+  <select id="mode">
+    <option>SSB</option><option>CW</option><option>FT8</option><option>FT4</option>
+    <option>FM</option><option>AM</option><option>RTTY</option><option>PSK31</option>
+    <option>JT65</option><option>DMR</option><option>SSTV</option><option>OTHER</option>
+  </select>
+  <div class="chips" id="modeChips"></div>
+
+  <div class="row">
+    <div><label for="rstSent">RST передан</label><input id="rstSent" value="59"></div>
+    <div><label for="rstRecv">RST принят</label><input id="rstRecv" value="59"></div>
+  </div>
+  <div class="row">
+    <div><label for="name">Имя</label><input id="name"></div>
+    <div><label for="qth">QTH</label><input id="qth"></div>
+  </div>
+  <div class="row">
+    <div><label for="grid">Локатор</label><input id="grid" placeholder="KO85AA" autocapitalize="characters"></div>
+    <div><label for="country">Страна</label><input id="country"></div>
+  </div>
+  <div class="row">
+    <div><label for="operator">Оператор</label><input id="operator"></div>
+    <div><label for="awards">Награды</label><input id="awards" placeholder="RDA: MO-01"></div>
+  </div>
+  <label for="comment">Комментарий</label>
+  <textarea id="comment"></textarea>
+
+  <div class="actions">
+    <button class="primary" id="addBtn">В очередь</button>
+    <button id="clearBtn">Очистить</button>
+  </div>
+</fieldset>
+
+<fieldset>
+  <legend>Очередь (<span id="count">0</span>)</legend>
+  <ul id="list"></ul>
+  <div class="actions">
+    <button class="primary" id="sendBtn">Отправить дома</button>
+    <button id="exportBtn">Экспорт ADIF</button>
+  </div>
+  <div id="status"></div>
+  <div class="hint">Если связи нет — записи останутся в телефоне и отправятся позже.</div>
+</fieldset>
+
+<fieldset>
+  <legend>Связь с журналом</legend>
+  <label for="addr">Адрес журнала</label>
+  <input id="addr" placeholder="http://192.168.1.10:8765" inputmode="url">
+  <label for="token">Токен</label>
+  <input id="token" autocomplete="off">
+  <div class="actions">
+    <button id="saveCfgBtn">Сохранить</button>
+    <button id="pingBtn">Проверить связь</button>
+  </div>
+  <div class="hint">Адрес и токен берутся из окна «Настройки приёма с телефона» в журнале.</div>
+</fieldset>
+
+<script>
+(function () {
+  'use strict';
+  var KEY = 'radiolog_field_v1';
+  var state = { addr: '', token: '', queue: [] };
+  var autoTime = true;
+
+  function $(id) { return document.getElementById(id); }
+  function say(text, kind) {
+    var el = $('status');
+    el.textContent = text;
+    el.className = kind || '';
+  }
+  function load() {
+    try {
+      var raw = localStorage.getItem(KEY);
+      if (raw) {
+        var saved = JSON.parse(raw);
+        state.addr = saved.addr || '';
+        state.token = saved.token || '';
+        state.queue = Array.isArray(saved.queue) ? saved.queue : [];
+      }
+    } catch (e) { /* повреждённые данные игнорируем */ }
+  }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+  }
+  function fromParams() {
+    var q = new URLSearchParams(location.search);
+    if (q.get('token')) state.token = q.get('token');
+    if (q.get('addr')) state.addr = q.get('addr');
+    else if (location.protocol.indexOf('http') === 0) state.addr = location.origin;
+    $('addr').value = state.addr;
+    $('token').value = state.token;
+    save();
+  }
+
+  function utcNow() {
+    var d = new Date();
+    return {
+      date: d.toISOString().slice(0, 10).replace(/-/g, ''),
+      time: d.toISOString().slice(11, 19).replace(/:/g, ''),
+      dashDate: d.toISOString().slice(0, 10),
+      hm: d.toISOString().slice(11, 16)
+    };
+  }
+  function refreshAutoClock() {
+    if (!autoTime) { return; }
+    var n = utcNow();
+    $('date').value = n.dashDate;
+    $('time').value = n.hm;
+    $('timeHint').textContent =
+      'Время идёт автоматически (' + n.hm + ' UTC). ' +
+      'Начните вводить вручную — авто остановится.';
+  }
+  function setAutoTime(enabled) {
+    autoTime = enabled;
+    if (enabled) { refreshAutoClock(); }
+    $('timeHint').textContent = enabled
+      ? 'Время идёт автоматически. Начните вводить вручную — авто остановится.'
+      : 'Ручное время. Нажмите «авто», чтобы вернуть текущее UTC.';
+  }
+  function initFields() {
+    refreshAutoClock();
+    window.setInterval(refreshAutoClock, 1000);
+    $('time').addEventListener('input', function () { setAutoTime(false); });
+    $('date').addEventListener('input', function () { setAutoTime(false); });
+    $('autoTimeBtn').onclick = function () {
+      setAutoTime(true);
+      say('UTC: текущее время', 'ok');
+    };
+    var bands = ['160m','80m','40m','20m','15m','10m'];
+    var modes = ['SSB','CW','FT8','FT4'];
+    bands.forEach(function (b) {
+      var el = document.createElement('button');
+      el.className = 'chip'; el.textContent = b;
+      el.onclick = function () { $('band').value = b; };
+      $('bandChips').appendChild(el);
+    });
+    modes.forEach(function (m) {
+      var el = document.createElement('button');
+      el.className = 'chip'; el.textContent = m;
+      el.onclick = function () { $('mode').value = m; };
+      $('modeChips').appendChild(el);
+    });
+  }
+
+  function tag(name, value) {
+    var v = value === null || value === undefined ? '' : String(value);
+    return '<' + name + ':' + v.length + '>' + v;
+  }
+  function awardTags(text) {
+    var out = '';
+    var re = /\b(RDA|RAFA|IOTA|WFF)\s*[:=\-]?\s*([A-Z0-9][A-Z0-9\/\-]{1,20})/gi;
+    var m;
+    while ((m = re.exec(String(text || ''))) !== null) {
+      out += tag(m[1].toUpperCase(), m[2].toUpperCase());
+    }
+    return out;
+  }
+  function buildAdif(list) {
+    var out = 'RadioLog field export\n<ADIF_VER:5>3.1.4<EOH>\n';
+    list.forEach(function (q) {
+      out += tag('QSO_DATE', q.qso_date) + tag('TIME_ON', q.time_on) +
+        tag('CALL', q.callsign) + tag('BAND', q.band) +
+        (q.freq ? tag('FREQ', q.freq) : '') +
+        tag('MODE', q.mode) + tag('RST_SENT', q.rst_sent) +
+        tag('RST_RCVD', q.rst_recv) + tag('NAME', q.name) +
+        tag('QTH', q.qth) + tag('GRIDSQUARE', q.grid) +
+        tag('COUNTRY', q.country) + tag('OPERATOR', q.operator) +
+        tag('COMMENT', q.comment) + awardTags(q.awards) + ' <EOR>\n';
+    });
+    return out;
+  }
+
+  function addQso() {
+    var call = ($('call').value || '').trim().toUpperCase().replace(/\s+/g, '');
+    if (!/^[A-Z0-9/]{3,20}$/.test(call) || !/[A-Z]/.test(call)) {
+      say('Некорректный позывной', 'error'); return;
+    }
+    var d = ($('date').value || '').replace(/-/g, '');
+    if (!/^\d{8}$/.test(d)) { say('Укажите дату', 'error'); return; }
+    var t = ($('time').value || '').replace(/[^\d]/g, '');
+    t = (t + '000000').slice(0, 6);
+    var q = {
+      callsign: call, qso_date: d, time_on: t,
+      band: $('band').value, freq: ($('freq').value || '').trim(),
+      mode: $('mode').value,
+      rst_sent: ($('rstSent').value || '').trim(),
+      rst_recv: ($('rstRecv').value || '').trim(),
+      name: ($('name').value || '').trim(),
+      qth: ($('qth').value || '').trim(),
+      grid: ($('grid').value || '').trim().toUpperCase(),
+      country: ($('country').value || '').trim(),
+      operator: ($('operator').value || '').trim(),
+      awards: ($('awards').value || '').trim(),
+      comment: ($('comment').value || '').trim()
+    };
+    state.queue.push(q); save(); render();
+    ['call','name','qth','grid','country','comment','awards','freq'].forEach(function (id) {
+      $(id).value = '';
+    });
+    setAutoTime(true);
+    say('Добавлено в очередь: ' + call, 'ok');
+    $('call').focus();
+  }
+
+  function render() {
+    $('count').textContent = state.queue.length;
+    var list = $('list');
+    list.innerHTML = '';
+    state.queue.forEach(function (q, i) {
+      var li = document.createElement('li');
+      var span = document.createElement('span');
+      span.textContent = q.callsign + ' · ' + q.band + ' · ' + q.mode +
+        ' · ' + q.qso_date + ' ' + q.time_on.slice(0, 2) + ':' + q.time_on.slice(2, 4);
+      var del = document.createElement('button');
+      del.textContent = '×';
+      del.onclick = function () { state.queue.splice(i, 1); save(); render(); };
+      li.appendChild(span); li.appendChild(del); list.appendChild(li);
+    });
+  }
+
+  function api(path) {
+    return state.addr.replace(/\/$/, '') + path;
+  }
+  async function ping() {
+    if (!state.addr) { say('Укажите адрес журнала', 'error'); return false; }
+    try {
+      var r = await fetch(api('/ping'));
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return true;
+    } catch (e) { say('Журнал не найден: ' + e.message, 'error'); return false; }
+  }
+  async function send() {
+    if (!state.queue.length) { say('Очередь пуста'); return; }
+    if (!state.addr || !state.token) {
+      say('Укажите адрес и токен', 'error'); return;
+    }
+    var was = state.queue.length;
+    var body = buildAdif(state.queue);
+    var url = api('/adi?token=' + encodeURIComponent(state.token));
+    try {
+      var r = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: body
+      });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      var j = await r.json();
+      state.queue = []; save(); render();
+      say('Отправлено ' + was + ': принято ' + j.added +
+        ', дубликатов ' + j.duplicates + ', ошибок ' + j.errors, 'ok');
+    } catch (e) { say('Ошибка отправки: ' + e.message, 'error'); }
+  }
+  function exportAdif() {
+    if (!state.queue.length) { say('Очередь пуста'); return; }
+    var blob = new Blob([buildAdif(state.queue)], { type: 'text/plain;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'field_qsos.adi';
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  }
+
+  $('addBtn').onclick = addQso;
+  $('clearBtn').onclick = function () {
+    ['call','name','qth','grid','country','comment','awards','freq'].forEach(function (id) {
+      $(id).value = '';
+    });
+    say('');
+  };
+  $('sendBtn').onclick = send;
+  $('exportBtn').onclick = exportAdif;
+  $('pingBtn').onclick = async function () {
+    if (await ping()) say('Журнал доступен', 'ok');
+  };
+  $('saveCfgBtn').onclick = function () {
+    state.addr = ($('addr').value || '').trim();
+    state.token = ($('token').value || '').trim();
+    save(); say('Настройки сохранены', 'ok');
+  };
+
+  load(); fromParams(); initFields(); render();
+  if (state.queue.length && state.addr && state.token) {
+    ping().then(function (ok) { if (ok) send(); });
+  }
+  window.addEventListener('online', function () {
+    if (state.queue.length && state.addr && state.token) {
+      ping().then(function (ok) { if (ok) send(); });
+    }
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+
+# Сборка и готовые дистрибутивы
+build/
+dist/
+dist_v2.1/
+*.exe
+*.apk
+*.apk.idsig
+
+# Локальные данные журнала и резервные копии
+*.db
+backups/
+voice_records/
+debug.txt
+
+# Старые копии исходников
+*.bak
+*.bak_*
+radio_log_backup_20261113.py
+
+# Кэш прогноза
+propagation/cache/
+
+# Архивы прежних релизов
+*.rar
+
+# Сборка Android: оставляем исходники, исключаем артефакты и ключ
+android_app/*.apk
+android_app/field.jks
+android_app/build/
+android_app/compiled/
+android_app/dex/
+android_app/classes/
+
+# Редакторы и ОС
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

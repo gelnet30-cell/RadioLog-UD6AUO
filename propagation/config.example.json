@@ -1,0 +1,10 @@
+{
+  "call": "R1ABC",
+  "qth_lat": 55.7558,
+  "qth_lon": 37.6173,
+  "locator": "KO85",
+  "tx_antenna_height_m": 10,
+  "rx_antenna_height_m": 10,
+  "offset_hours": 0,
+  "offline": false
+}
