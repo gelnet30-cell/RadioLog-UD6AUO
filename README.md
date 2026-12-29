@@ -28,6 +28,9 @@ SQLite. `pyserial` is only needed optionally for transceiver CAT control.
   mode, RST).
 - Seven color themes: Dark, Light, Nord, Dracula, Gruvbox, Solarized and the
   previous light (system) theme. Choose in the **View** menu or with `Ctrl+D`.
+- Interface language: **Russian** or **English**, switchable in
+  **View → Language / Language** (the choice is saved in `settings.json` and
+  applied after a restart).
 - Callsign lookup and autofill: QRZ.RU, HamQTH and HamLog.online (see below).
 - Transceiver CAT control: **Xiegu G90 / X6100 / X6200**,
   **Yaesu FT-450 / FT-450D**, **Yaesu FT-710**, **Yaesu FT-1000MP Mark-V**,
@@ -492,6 +495,7 @@ and links to contest sites.
 
 ```
 radio_log.py            — application (UI, database, ADIF, CAT, clusters, …)
+i18n.py, i18n/en.json   — language support and English translation catalog
 README.md               — this file (English)
 README.ru.md            — Russian version
 run.bat                 — launch by double-click

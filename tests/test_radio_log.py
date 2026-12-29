@@ -4007,6 +4007,79 @@ class ClusterTests(unittest.TestCase):
             tmp.cleanup()
 
 
+class I18nTests(unittest.TestCase):
+    def tearDown(self):
+        rl.set_language("ru")
+
+    def test_settings_language_roundtrip(self):
+        settings = rl.LookupSettings(language="en")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "settings.json"
+            settings.save(path)
+            loaded = rl.LookupSettings.load(path)
+            self.assertEqual(loaded.language, "en")
+            self.assertEqual(rl.LookupSettings.load().language, "ru")
+
+    def test_translate_core_strings_and_reverse(self):
+        self.assertEqual(rl.set_language("en"), "en")
+        self.assertEqual(rl.get_language(), "en")
+        self.assertEqual(rl.tr("Новое QSO"), "New QSO")
+        self.assertEqual(rl.tr("Сохранить QSO"), "Save QSO")
+        self.assertEqual(rl.tr("Файл"), "File")
+        self.assertEqual(rl.tr("Бумага"), "Paper")
+        self.assertEqual(rl.tr_reverse("Paper"), "Бумага")
+        self.assertEqual(rl.tr_reverse("LoTW"), "LoTW")
+        self.assertEqual(rl.tr("Ожидают ответа"), "Awaiting reply")
+        self.assertEqual(rl.tr(rl.KEYS[679]), "Saved: ")
+        rl.set_language("ru")
+        self.assertEqual(rl.tr("Новое QSO"), "Новое QSO")
+
+    def test_catalog_covers_keys(self):
+        catalog_path = Path(rl.__file__).resolve().parent / "i18n" / "en.json"
+        catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+        for key in rl.KEYS:
+            self.assertIn(key, catalog)
+        translated = sum(1 for value in catalog.values() if value)
+        self.assertGreater(translated, len(rl.KEYS) * 0.95)
+
+    def test_english_gui_starts_with_language_menu(self):
+        import tkinter as tk
+        settings = rl.LookupSettings(language="en")
+        tmp = tempfile.TemporaryDirectory()
+        app = None
+        try:
+            with mock.patch.object(rl.LookupSettings, "load", return_value=settings):
+                root = tk.Tk()
+                root.withdraw()
+                app = rl.RadioLogApp(root, Path(tmp.name) / "en.db")
+                self.assertEqual(rl.get_language(), "en")
+                menu_labels = [
+                    self._menu_label(app.native_menubar, i)
+                    for i in range(app.native_menubar.index("end") + 1)
+                ]
+                self.assertIn("File", menu_labels)
+                self.assertIn("View", menu_labels)
+                self.assertIn("Tools", menu_labels)
+                self.assertIn("Help", menu_labels)
+                self.assertTrue(hasattr(app, "lang_menu"))
+                self.assertEqual(app.language_var.get(), "en")
+                self.assertEqual(app.lang_menu.entrycget(0, "label"), "Русский")
+                self.assertEqual(app.lang_menu.entrycget(1, "label"), "English")
+        finally:
+            if app is not None:
+                app.on_close()
+            rl.set_language("ru")
+            tmp.cleanup()
+
+    @staticmethod
+    def _menu_label(menu, index):
+        import tkinter as tk
+        try:
+            return menu.entrycget(index, "label")
+        except tk.TclError:
+            return None
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 

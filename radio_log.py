@@ -43,6 +43,7 @@ import socket
 import sqlite3
 import ssl
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -60,6 +61,8 @@ from http.cookiejar import CookieJar
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
+
+from i18n import KEYS, LANGUAGES, get_language, set_language, tr, tr_reverse
 
 try:  # pyserial нужен только для связи с трансивером по CAT
     import serial
@@ -624,8 +627,8 @@ def band_from_freq(freq) -> str:
 
 
 COMPASS_POINTS = (
-    "С", "ССВ", "СВ", "ВСВ", "В", "ВЮВ", "ЮВ", "ЮЮВ",
-    "Ю", "ЮЮЗ", "ЮЗ", "ЗЮЗ", "З", "ЗСЗ", "СЗ", "ССЗ",
+    tr("С"), tr("ССВ"), tr("СВ"), tr("ВСВ"), tr("В"), tr("ВЮВ"), tr("ЮВ"), tr("ЮЮВ"),
+    tr("Ю"), tr("ЮЮЗ"), tr("ЮЗ"), tr("ЗЮЗ"), tr("З"), tr("ЗСЗ"), tr("СЗ"), tr("ССЗ"),
 )
 
 
@@ -690,7 +693,7 @@ def format_distance(km: float) -> str:
         text = f"{km:.1f}"
     else:
         text = f"{km:,.0f}".replace(",", " ")
-    return text + " км"
+    return text + tr(" км")
 
 
 KM_PER_MILE = 1.609344
@@ -716,7 +719,7 @@ def km_to_miles(km: float) -> float:
 def format_distance_miles(km: float) -> str:
     miles = km_to_miles(km)
     text = f"{miles:.1f}" if miles < 10 else f"{miles:,.0f}".replace(",", " ")
-    return f"{text} {plural_ru(miles, 'миля', 'мили', 'миль')}"
+    return f"{text} {plural_ru(miles, tr('миля'), tr('мили'), tr('миль'))}"
 
 
 def format_distance_both(km: float) -> str:
@@ -726,8 +729,8 @@ def format_distance_both(km: float) -> str:
 
 def format_latlon(lat: float, lon: float) -> str:
     """Координаты в виде «55.75°С, 37.62°В»."""
-    ns = "С" if lat >= 0 else "Ю"
-    ew = "В" if lon >= 0 else "З"
+    ns = tr("С") if lat >= 0 else tr("Ю")
+    ew = tr("В") if lon >= 0 else tr("З")
     return f"{abs(lat):.2f}°{ns}, {abs(lon):.2f}°{ew}"
 
 
@@ -1038,10 +1041,10 @@ def propagation_log_status(db, regions_path: Path) -> dict | None:
     alias = {name.lower(): name for name, _lat, _lon in centers}
     for name, _lat, _lon in centers:
         for short in (
-            name.replace("Республика ", ""),
-            name.replace(" область", ""),
-            name.replace(" край", ""),
-            name.replace(" автономный округ", " АО"),
+            name.replace(tr("Республика "), ""),
+            name.replace(tr(" область"), ""),
+            name.replace(tr(" край"), ""),
+            name.replace(tr(" автономный округ"), tr(" АО")),
         ):
             alias[short.lower()] = name
 
@@ -1125,7 +1128,7 @@ def parse_date_input(text: str) -> str:
             return datetime.strptime(text, fmt).date().isoformat()
         except ValueError:
             continue
-    raise ValueError("Дата должна быть в формате ГГГГ-ММ-ДД (например, 2026-11-07).")
+    raise ValueError(tr("Дата должна быть в формате ГГГГ-ММ-ДД (например, 2026-11-07)."))
 
 
 def parse_time_input(text: str) -> str:
@@ -1136,7 +1139,7 @@ def parse_time_input(text: str) -> str:
             return datetime.strptime(text, fmt).strftime("%H:%M")
         except ValueError:
             continue
-    raise ValueError("Время должно быть в формате ЧЧ:ММ (например, 14:32).")
+    raise ValueError(tr("Время должно быть в формате ЧЧ:ММ (например, 14:32)."))
 
 
 def normalize_qso(data: dict) -> dict:
@@ -1148,11 +1151,11 @@ def normalize_qso(data: dict) -> dict:
 
     callsign = re.sub(r"\s+", "", qso["callsign"]).upper()
     if not callsign:
-        raise ValueError("Укажите позывной корреспондента.")
+        raise ValueError(tr("Укажите позывной корреспондента."))
     if not CALLSIGN_RE.fullmatch(callsign) or not re.search(r"[A-Z]", callsign):
         raise ValueError(
-            "Некорректный позывной. Допустимы латинские буквы, цифры и «/» "
-            "(например, R1ABC или R1ABC/P)."
+            tr("Некорректный позывной. Допустимы латинские буквы, цифры и «/» "
+            "(например, R1ABC или R1ABC/P).")
         )
     qso["callsign"] = callsign
 
@@ -1173,28 +1176,28 @@ def normalize_qso(data: dict) -> dict:
         try:
             freq = float(raw_freq)
         except ValueError:
-            raise ValueError("Частота должна быть числом в МГц (например, 14.074).")
+            raise ValueError(tr("Частота должна быть числом в МГц (например, 14.074)."))
         if not (0 < freq < 100000):
-            raise ValueError("Частота должна быть больше 0 и меньше 100000 МГц.")
+            raise ValueError(tr("Частота должна быть больше 0 и меньше 100000 МГц."))
     if not band and freq:
         band = band_from_freq(freq)
         if not band:
             raise ValueError(
-                "Не удалось определить диапазон по частоте. Выберите диапазон вручную."
+                tr("Не удалось определить диапазон по частоте. Выберите диапазон вручную.")
             )
     if not band:
-        raise ValueError("Укажите диапазон или частоту.")
+        raise ValueError(tr("Укажите диапазон или частоту."))
     qso["band"] = band
     qso["freq"] = freq
 
     mode = qso["mode"].upper()
     if not mode:
-        raise ValueError("Укажите моду (SSB, CW, FT8 и т. д.).")
+        raise ValueError(tr("Укажите моду (SSB, CW, FT8 и т. д.)."))
     qso["mode"] = mode
 
     qso["grid"] = qso["grid"].upper()
     if qso["grid"] and not GRID_RE.fullmatch(qso["grid"]):
-        raise ValueError("QTH-локатор должен быть в формате KO85 или KO85AB.")
+        raise ValueError(tr("QTH-локатор должен быть в формате KO85 или KO85AB."))
 
     qso["rst_sent"] = qso["rst_sent"].upper()
     qso["rst_recv"] = qso["rst_recv"].upper()
@@ -1210,7 +1213,7 @@ def normalize_qso(data: dict) -> dict:
             parse_date_input(qso[field]) if qso[field] else ""
         )
 
-    via = str(qso["qsl_via"] or "").strip()
+    via = tr_reverse(str(qso["qsl_via"] or "").strip())
     via = QSL_VIA_ALIASES.get(via.casefold(), via)
     qso["qsl_via"] = via if via in QSL_VIA else ""
     qso["awards"] = " ".join(str(qso["awards"] or "").split())
@@ -1369,7 +1372,7 @@ def qso_from_adif(record: dict) -> dict:
 
     qso_date = _adif_date_to_iso(get("QSO_DATE"))
     if not qso_date:
-        raise ValueError("В записи ADIF отсутствует корректная дата QSO_DATE.")
+        raise ValueError(tr("В записи ADIF отсутствует корректная дата QSO_DATE."))
 
     mode = get("MODE").upper()
     submode = get("SUBMODE").upper()
@@ -1388,7 +1391,7 @@ def qso_from_adif(record: dict) -> dict:
     # Раньше сохранялась только первая (бумажная) — теперь флаги объединяются.
     qsl_sources: list[tuple[str, str, str, str, str]] = []
     for via, sent_tag, recv_tag, sent_date_tag, recv_date_tag in (
-        ("Бумага", "QSL_SENT", "QSL_RCVD", "QSLSDATE", "QSLRDATE"),
+        (tr("Бумага"), "QSL_SENT", "QSL_RCVD", "QSLSDATE", "QSLRDATE"),
         (
             "LoTW", "LOTW_QSL_SENT", "LOTW_QSL_RCVD",
             "LOTW_QSLSDATE", "LOTW_QSLRDATE",
@@ -1741,17 +1744,17 @@ def cluster_spot_info(
 
     labels: list[str] = []
     if own:
-        status = "свой"
+        status = tr("свой")
     elif needed:
-        status = "нужный"
+        status = tr("нужный")
         if new_call:
-            labels.append("новый позывной")
+            labels.append(tr("новый позывной"))
         elif new_band:
-            labels.append("новый диапазон")
+            labels.append(tr("новый диапазон"))
         if new_mode and not new_call:
-            labels.append("новая мода")
+            labels.append(tr("новая мода"))
     elif count:
-        status = "работано"
+        status = tr("работано")
     else:
         status = "—"
     if labels:
@@ -1759,7 +1762,7 @@ def cluster_spot_info(
 
     geo = ""
     if km is not None:
-        geo = f"{round(km)} км / {round(azimuth or 0)}°"
+        geo = f"{round(km)}{tr(KEYS[647])}{round(azimuth or 0)}°"
     return {
         "needed": needed,
         "new_call": new_call,
@@ -1842,12 +1845,12 @@ class ClusterMonitor:
     @property
     def status_text(self) -> str:
         if not self.active:
-            return "Кластер: выключен"
+            return tr("Кластер: выключен")
         if self.state == "connected":
-            return f"Кластер: {self.host}:{self.port} · {len(self.spots)} спотов"
+            return f"{tr(KEYS[648])}{self.host}:{self.port} · {len(self.spots)}{tr(KEYS[649])}"
         if self.state == "connecting":
-            return f"Кластер: подключение к {self.host}:{self.port}…"
-        return "Кластер: переподключение" + (
+            return f"{tr(KEYS[650])}{self.host}:{self.port}…"
+        return tr("Кластер: переподключение") + (
             f" ({self.error})" if self.error else ""
         )
 
@@ -1974,7 +1977,7 @@ class ClusterMonitor:
             if not self._stop.is_set():
                 if self.state == "connected":
                     self.state = "error"
-                    self.error = "соединение закрыто"
+                    self.error = tr("соединение закрыто")
                 if self._stop.wait(self.reconnect_delay):
                     break
 
@@ -2103,7 +2106,7 @@ class PhoneSyncHandler(BaseHTTPRequestHandler):
             try:
                 body = page.read_bytes()
             except OSError:
-                self._send_json(404, {"error": "phone_qso.html не найден"})
+                self._send_json(404, {"error": tr("phone_qso.html не найден")})
                 return
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -2124,12 +2127,12 @@ class PhoneSyncHandler(BaseHTTPRequestHandler):
         except ValueError:
             length = 0
         if length > MAX_PHONE_BODY:
-            self._send_json(413, {"error": "ADIF слишком большой"})
+            self._send_json(413, {"error": tr("ADIF слишком большой")})
             return
         # Тело читаем всегда, иначе клиент получает RST вместо ответа 403.
         raw = self.rfile.read(length) if length else b""
         if not self._authorized():
-            self._send_json(403, {"error": "неверный токен"})
+            self._send_json(403, {"error": tr("неверный токен")})
             return
         text = raw.decode("utf-8", errors="replace")
         added, duplicates, errors = self.server.app.phone_process_adif(text)
@@ -2218,10 +2221,10 @@ def read_text_file(path: str | Path) -> str:
 
 CALLBOOK_FIELDS = ("name", "qth", "grid", "country")
 FIELD_TITLES = {
-    "name": "Имя",
+    "name": tr("Имя"),
     "qth": "QTH",
-    "grid": "QTH-локатор",
-    "country": "Страна",
+    "grid": tr("QTH-локатор"),
+    "country": tr("Страна"),
 }
 
 MONTHS_RU = {
@@ -2313,6 +2316,7 @@ class LookupSettings:
     cluster_hide_own: bool = False
     dark_theme: bool = True
     theme: str = ""
+    language: str = "ru"
     my_callsign: str = ""
     my_qth: str = ""
     my_grid: str = ""
@@ -2512,9 +2516,9 @@ def hamlog_request(payload: dict, timeout: float = 12.0) -> dict:
     try:
         result = json.loads(text)
     except ValueError as exc:
-        raise ValueError("HamLog вернул некорректный JSON.") from exc
+        raise ValueError(tr("HamLog вернул некорректный JSON.")) from exc
     if not isinstance(result, dict):
-        raise ValueError("HamLog вернул неожиданный ответ.")
+        raise ValueError(tr("HamLog вернул неожиданный ответ."))
     error = _hamlog_error(result)
     if error:
         raise ValueError(error)
@@ -2555,7 +2559,7 @@ def hamlog_upload(
     api_key = normalize_hamlog_key(settings.hamlog_api_key)
     if not api_key:
         raise ValueError(
-            "Укажите API-ключ HamLog.online в настройках поиска позывных."
+            tr("Укажите API-ключ HamLog.online в настройках поиска позывных.")
         )
     ready = [qso for qso in qsos if qso_ready_to_upload(qso)]
     skipped = len(qsos) - len(ready)
@@ -2604,7 +2608,7 @@ class LookupResult:
     def summary(self) -> str:
         parts: list[str] = []
         if self.sources:
-            parts.append("Источник: " + ", ".join(self.sources))
+            parts.append(tr("Источник: ") + ", ".join(self.sources))
         parts.extend(self.notes)
         return " · ".join(parts)
 
@@ -2637,19 +2641,19 @@ def validate_update_url(url: str) -> str:
     """Проверяет, что это публичная ссылка на папку Яндекс.Диска."""
     url = (url or "").strip()
     if not url:
-        raise ValueError("Ссылка на папку обновлений не указана.")
+        raise ValueError(tr("Ссылка на папку обновлений не указана."))
     if "/client/disk/" in url or "/client/files/" in url:
         raise ValueError(
-            "Это ссылка из личного кабинета Яндекс.Диска: она требует "
+            tr("Это ссылка из личного кабинета Яндекс.Диска: она требует "
             "входа в аккаунт и не подходит для тестировщиков.\n\n"
             "Нужна публичная ссылка. Откройте папку на Яндекс.Диске, "
             "нажмите «Поделиться» → «Скопировать ссылку». Она выглядит "
-            "так:\nhttps://disk.yandex.ru/d/…"
+            "так:\nhttps://disk.yandex.ru/d/…")
         )
     if not url.startswith(UPDATE_PUBLIC_PREFIXES):
         raise ValueError(
-            "Нужна публичная ссылка на папку Яндекс.Диска вида\n"
-            "https://disk.yandex.ru/d/…"
+            tr("Нужна публичная ссылка на папку Яндекс.Диска вида\n"
+            "https://disk.yandex.ru/d/…")
         )
     return url
 
@@ -2664,7 +2668,7 @@ def _http_json(url: str, timeout: float = 12.0) -> dict:
         text = response.read().decode("utf-8", "replace")
     data = json.loads(text)
     if not isinstance(data, dict):
-        raise ValueError("Сервер вернул неожиданный ответ.")
+        raise ValueError(tr("Сервер вернул неожиданный ответ."))
     return data
 
 
@@ -2782,7 +2786,7 @@ def parse_contest_ics(text: str) -> list[ContestEvent]:
                     for part in location.splitlines()
                     if part.strip()
                 )
-                details = details.replace("Диапазон(ы):", "Диапазоны:")
+                details = details.replace(tr("Диапазон(ы):"), tr("Диапазоны:"))
                 events.append(
                     ContestEvent(start, end, title or summary, details)
                 )
@@ -2851,7 +2855,7 @@ def yandex_download_href(
     data = _http_json(url, timeout)
     href = str(data.get("href") or "").strip()
     if not href:
-        raise ValueError("Яндекс.Диск не вернул ссылку на файл.")
+        raise ValueError(tr("Яндекс.Диск не вернул ссылку на файл."))
     return href
 
 
@@ -2879,10 +2883,10 @@ def local_build_timestamp() -> float:
 def parse_update_manifest(text: str) -> UpdateInfo:
     data = json.loads(text)
     if not isinstance(data, dict):
-        raise ValueError("version.json должен содержать объект JSON.")
+        raise ValueError(tr("version.json должен содержать объект JSON."))
     version = str(data.get("version") or "").strip()
     if not version:
-        raise ValueError("В version.json не указана версия.")
+        raise ValueError(tr("В version.json не указана версия."))
     return UpdateInfo(
         version=version,
         file=str(data.get("file") or "").strip(),
@@ -2948,7 +2952,7 @@ def fetch_update_info(public_key: str, timeout: float = 12.0) -> UpdateInfo:
         )
         if target is None:
             raise ValueError(
-                f"В папке нет файла {info.file or 'обновления'}."
+                f"{tr(KEYS[651])}{info.file or tr('обновления')}."
             )
         info.download_url = str(target.get("file") or "").strip()
         if not info.download_url:
@@ -2962,7 +2966,7 @@ def fetch_update_info(public_key: str, timeout: float = 12.0) -> UpdateInfo:
     exe = _pick_exe(items)
     if exe is None:
         raise ValueError(
-            "В папке нет version.json и не найден файл журнала (*.exe)."
+            tr("В папке нет version.json и не найден файл журнала (*.exe).")
         )
     name = str(exe.get("name") or "")
     download_url = str(exe.get("file") or "").strip()
@@ -3016,7 +3020,7 @@ def parse_qrz_session(text: str) -> str:
         root = ET.fromstring(text)
     except ET.ParseError as exc:
         raise CallbookError(
-            f"QRZ.RU: некорректный ответ сервера ({exc})."
+            f"{tr(KEYS[652])}{exc})."
         ) from exc
 
     session_id = ""
@@ -3036,14 +3040,14 @@ def parse_qrz_session(text: str) -> str:
 
     if error_code is not None:
         if error_code == 403:
-            message = "неверный логин или пароль XML API"
+            message = tr("неверный логин или пароль XML API")
         else:
-            message = error_text or "неизвестная ошибка"
+            message = error_text or tr("неизвестная ошибка")
         raise CallbookError(
-            f"QRZ.RU: {message} (код {error_code}).", error_code
+            f"QRZ.RU: {message}{tr(KEYS[653])}{error_code}).", error_code
         )
     if not session_id:
-        raise CallbookError("QRZ.RU: сервер не выдал идентификатор сессии.")
+        raise CallbookError(tr("QRZ.RU: сервер не выдал идентификатор сессии."))
     return session_id
 
 
@@ -3053,7 +3057,7 @@ def parse_qrz_xml(text: str) -> dict:
         root = ET.fromstring(text)
     except ET.ParseError as exc:
         raise CallbookError(
-            f"QRZ.RU: некорректный ответ сервера ({exc})."
+            f"{tr(KEYS[652])}{exc})."
         ) from exc
 
     record: dict[str, str] = {}
@@ -3077,16 +3081,16 @@ def parse_qrz_xml(text: str) -> dict:
 
     if error_code is not None:
         if error_code == 404:
-            message = "позывной не найден"
+            message = tr("позывной не найден")
         elif error_code == 403:
-            message = "истекла сессия или доступ запрещён"
+            message = tr("истекла сессия или доступ запрещён")
         else:
-            message = error_text or "неизвестная ошибка"
+            message = error_text or tr("неизвестная ошибка")
         raise CallbookError(
-            f"QRZ.RU: {message} (код {error_code}).", error_code
+            f"QRZ.RU: {message}{tr(KEYS[653])}{error_code}).", error_code
         )
     if not record:
-        raise CallbookError("QRZ.RU: сервер не вернул данные позывного.")
+        raise CallbookError(tr("QRZ.RU: сервер не вернул данные позывного."))
 
     russian_name = " ".join(
         record.get(key, "") for key in ("surname", "name", "name2")
@@ -3285,10 +3289,10 @@ class QrzRuClient:
             ) from exc
         except urllib.error.URLError as exc:
             raise CallbookError(
-                f"QRZ.RU: нет связи с сервером ({exc.reason})."
+                f"{tr(KEYS[654])}{exc.reason})."
             ) from exc
         except OSError as exc:
-            raise CallbookError(f"QRZ.RU: ошибка сети ({exc}).") from exc
+            raise CallbookError(f"{tr(KEYS[655])}{exc}).") from exc
 
     def _login(self) -> None:
         data = urllib.parse.urlencode({
@@ -3340,7 +3344,7 @@ class QrzRuClient:
                     self._ensure_session()
                     continue
                 raise
-        raise CallbookError("QRZ.RU: не удалось обновить сессию.")
+        raise CallbookError(tr("QRZ.RU: не удалось обновить сессию."))
 
 
 class HamQthClient:
@@ -3365,21 +3369,21 @@ class HamQthClient:
         except urllib.error.HTTPError as exc:
             if exc.code == 401:
                 raise CallbookError(
-                    "HamQTH: неверный логин или пароль.", 401
+                    tr("HamQTH: неверный логин или пароль."), 401
                 ) from exc
             if exc.code == 404:
                 raise CallbookError(
-                    "HamQTH: позывной не найден.", 404
+                    tr("HamQTH: позывной не найден."), 404
                 ) from exc
             raise CallbookError(
                 f"HamQTH: HTTP {exc.code} {exc.reason}.", exc.code
             ) from exc
         except urllib.error.URLError as exc:
             raise CallbookError(
-                f"HamQTH: нет связи с сервером ({exc.reason})."
+                f"{tr(KEYS[656])}{exc.reason})."
             ) from exc
         except OSError as exc:
-            raise CallbookError(f"HamQTH: ошибка сети ({exc}).") from exc
+            raise CallbookError(f"{tr(KEYS[657])}{exc}).") from exc
 
     def _login(self) -> None:
         payload = json.dumps({
@@ -3400,12 +3404,12 @@ class HamQthClient:
             data = json.loads(body.decode("utf-8"))
         except ValueError as exc:
             raise CallbookError(
-                "HamQTH: некорректный ответ сервера."
+                tr("HamQTH: некорректный ответ сервера.")
             ) from exc
         token = str(data.get("token") or "").strip()
         if not token:
             raise CallbookError(
-                "HamQTH: не удалось авторизоваться (проверьте логин и пароль)."
+                tr("HamQTH: не удалось авторизоваться (проверьте логин и пароль).")
             )
         self._token = token
         self._token_time = time.monotonic()
@@ -3440,10 +3444,10 @@ class HamQthClient:
                 data = json.loads(body.decode("utf-8"))
             except ValueError as exc:
                 raise CallbookError(
-                    "HamQTH: некорректный ответ сервера."
+                    tr("HamQTH: некорректный ответ сервера.")
                 ) from exc
             return parse_hamqth_json(data)
-        raise CallbookError("HamQTH: не удалось обновить сессию.")
+        raise CallbookError(tr("HamQTH: не удалось обновить сессию."))
 
 
 class HamLogClient:
@@ -3483,7 +3487,7 @@ class HamLogClient:
             token = parse_hamlog_csrf(home)
             if not token:
                 raise CallbookError(
-                    "HamLog.online: не удалось получить форму поиска."
+                    tr("HamLog.online: не удалось получить форму поиска.")
                 )
 
             data = urllib.parse.urlencode({
@@ -3508,11 +3512,11 @@ class HamLogClient:
             ) from exc
         except urllib.error.URLError as exc:
             raise CallbookError(
-                f"HamLog.online: нет связи с сервером ({exc.reason})."
+                f"{tr(KEYS[658])}{exc.reason})."
             ) from exc
         except OSError as exc:
             raise CallbookError(
-                f"HamLog.online: ошибка сети ({exc})."
+                f"{tr(KEYS[659])}{exc})."
             ) from exc
         return parse_hamlog_progress(page)
 
@@ -3572,17 +3576,17 @@ class Callbook:
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
                 raise CallbookError(
-                    "QRZ.RU: позывной не найден.", 404
+                    tr("QRZ.RU: позывной не найден."), 404
                 ) from exc
             raise CallbookError(
                 f"QRZ.RU: HTTP {exc.code} {exc.reason}.", exc.code
             ) from exc
         except urllib.error.URLError as exc:
             raise CallbookError(
-                f"QRZ.RU: нет связи с сайтом ({exc.reason})."
+                f"{tr(KEYS[660])}{exc.reason})."
             ) from exc
         except OSError as exc:
-            raise CallbookError(f"QRZ.RU: ошибка сети ({exc}).") from exc
+            raise CallbookError(f"{tr(KEYS[655])}{exc}).") from exc
 
         try:
             text = raw.decode(charset, errors="replace")
@@ -3591,14 +3595,14 @@ class Callbook:
         data = parse_qrz_public_html(text)
         if not data:
             raise CallbookError(
-                "QRZ.RU: позывной не найден на открытой странице.", 404
+                tr("QRZ.RU: позывной не найден на открытой странице."), 404
             )
         return data
 
     def lookup(self, callsign: str, use_cache: bool = True) -> LookupResult:
         callsign = re.sub(r"\s+", "", str(callsign or "")).upper()
         if not CALLSIGN_RE.fullmatch(callsign) or not re.search(r"[A-Z]", callsign):
-            raise CallbookError("Введите корректный позывной.")
+            raise CallbookError(tr("Введите корректный позывной."))
 
         with self._lock:
             if use_cache and callsign in self._cache:
@@ -3616,7 +3620,7 @@ class Callbook:
         if self.settings.qrz_public_fallback and not result.fields():
             try:
                 result.merge(
-                    self._lookup_qrz_public(callsign), "QRZ.RU (сайт)"
+                    self._lookup_qrz_public(callsign), tr("QRZ.RU (сайт)")
                 )
             except CallbookError as exc:
                 problems.append(str(exc))
@@ -3643,22 +3647,22 @@ class Callbook:
                     if info.get("hqsl"):
                         details.append(f"HQSL: {info['hqsl']}")
                     if info.get("awards"):
-                        details.append(f"дипломов: {info['awards']}")
+                        details.append(f"{tr(KEYS[661])}{info['awards']}")
                     if info.get("activity"):
-                        details.append(f"активность: {info['activity']}")
-                    note = "HamLog.online: позывной найден"
+                        details.append(f"{tr(KEYS[662])}{info['activity']}")
+                    note = tr("HamLog.online: позывной найден")
                     if details:
                         note += " (" + ", ".join(details) + ")"
                     result.notes.append(note)
                 else:
                     problems.append(
-                        "HamLog.online: сведений об активности нет."
+                        tr("HamLog.online: сведений об активности нет.")
                     )
 
         if not result.fields() and not result.notes:
             message = " ".join(problems) if problems else (
-                "Данные не найдены. Проверьте настройки поиска позывных "
-                "(Инструменты → Настройки поиска позывных)."
+                tr("Данные не найдены. Проверьте настройки поиска позывных "
+                "(Инструменты → Настройки поиска позывных).")
             )
             raise CallbookError(message)
 
@@ -3884,8 +3888,8 @@ class CivRig:
     def open(self) -> None:
         if serial is None:
             raise G90Error(
-                "Для связи с трансивером нужен пакет pyserial:\n"
-                "  pip install pyserial"
+                tr("Для связи с трансивером нужен пакет pyserial:\n"
+                "  pip install pyserial")
             )
         if self._handle is not None:
             return
@@ -3906,7 +3910,7 @@ class CivRig:
         bauds.insert(0, prof.default_baud)
         bauds = list(dict.fromkeys(bauds))
 
-        last_exc = Exception("Не удалось открыть порт")
+        last_exc = Exception(tr("Не удалось открыть порт"))
         for attempt_baud in bauds:
             try:
                 self._handle = serial.Serial(
@@ -3928,7 +3932,7 @@ class CivRig:
             self.baud = attempt_baud
             return
         raise G90Error(
-            f"Не удалось открыть {self.port}: {last_exc}"
+            f"{tr(KEYS[663])}{self.port}: {last_exc}"
         ) from last_exc
 
     @staticmethod
@@ -3962,8 +3966,8 @@ class CivRig:
                 return
         self._radio_address = 0
         raise G90Error(
-            f"Трансивер не отвечает на {self.port} "
-            f"({self.baud} бод). Проверьте кабель CI-V."
+            f"{tr(KEYS[664])}{self.port} "
+            f"({self.baud}{tr(KEYS[665])}"
         )
 
     def close(self) -> None:
@@ -3996,7 +4000,7 @@ class CivRig:
         start = response.rfind(header, 0, end)
         if start < 0:
             raise G90Error(
-                f"Некорректный ответ трансивера: {response.hex(' ').upper()}"
+                f"{tr(KEYS[643])}{response.hex(' ').upper()}"
             )
         return response[start + len(header):end]
 
@@ -4004,7 +4008,7 @@ class CivRig:
         with self._lock:
             handle = self._handle
             if handle is None:
-                raise G90Error("Трансивер не подключён.")
+                raise G90Error(tr("Трансивер не подключён."))
             frame = bytes([
                 0xFE, 0xFE, self._radio_address,
                 self.CONTROLLER_ADDRESS, command,
@@ -4020,7 +4024,7 @@ class CivRig:
                     handle.close()
                 except Exception:  # noqa: BLE001
                     pass
-                raise G90Error(f"Ошибка связи с трансивером: {exc}") from exc
+                raise G90Error(f"{tr(KEYS[666])}{exc}") from exc
 
             # write_delay из профиля
             delay = self.profile.write_delay
@@ -4039,7 +4043,7 @@ class CivRig:
                     except Exception:  # noqa: BLE001
                         pass
                     raise G90Error(
-                        f"Ошибка чтения от трансивера: {exc}"
+                        f"{tr(KEYS[667])}{exc}"
                     ) from exc
                 if chunk:
                     response += chunk
@@ -4051,24 +4055,24 @@ class CivRig:
             if not self._has_reply(response):
                 if response:
                     raise G90Error(
-                        "Некорректный ответ трансивера: "
+                        tr("Некорректный ответ трансивера: ")
                         + response.hex(" ").upper()
                     )
-                raise G90Error("Нет ответа от трансивера.")
+                raise G90Error(tr("Нет ответа от трансивера."))
             return bytes(response)
 
     # -- разбор ответов ---------------------------------------------------
     @staticmethod
     def parse_frequency(body: bytes) -> int:
         if len(body) < 6 or body[0] != 0x03:
-            raise G90Error("Некорректный ответ с частотой.")
+            raise G90Error(tr("Некорректный ответ с частотой."))
         digits = "".join(
             f"{byte >> 4}{byte & 0x0F}" for byte in reversed(body[1:6])
         )
         try:
             return int(digits)
         except ValueError as exc:
-            raise G90Error("Некорректный код частоты.") from exc
+            raise G90Error(tr("Некорректный код частоты.")) from exc
 
     @staticmethod
     def parse_meter(body: bytes, subcommand: int) -> int | None:
@@ -4104,7 +4108,7 @@ class CivRig:
 
     def set_frequency(self, frequency: int) -> None:
         if frequency <= 0:
-            raise G90Error("Некорректная частота.")
+            raise G90Error(tr("Некорректная частота."))
         digits = f"{int(frequency):010d}"
         payload = bytes(
             int(digits[index:index + 2], 16)
@@ -4116,7 +4120,7 @@ class CivRig:
         code = G90_MODE_FROM_LOG.get(mode.strip().upper())
         if code is None:
             raise G90Error(
-                f"Трансивер не поддерживает режим «{mode}»."
+                f"{tr(KEYS[668])}{mode}»."
             )
         self._transact(0x01, bytes([code]))
 
@@ -4318,10 +4322,10 @@ YAESU_PROFILES: dict[str, YaesuCatProfile] = {
         default_baud=4800,
         stopbits=2,
         write_delay=0.01,
-        cable_hint="кабель CAT (USB-COM, 8N2)",
+        cable_hint=tr("кабель CAT (USB-COM, 8N2)"),
         note=(
-            "FT-450 принимает только «FA…;» для текущего VFO; "
-            "меню 017 CAT RATE должно совпадать со скоростью в программе."
+            tr("FT-450 принимает только «FA…;» для текущего VFO; "
+            "меню 017 CAT RATE должно совпадать со скоростью в программе.")
         ),
         freq_digits=9,
         quirks={"ids": ("0241", "0244")},
@@ -4335,12 +4339,12 @@ YAESU_PROFILES: dict[str, YaesuCatProfile] = {
         default_baud=9600,
         stopbits=1,
         write_delay=0.02,
-        cable_hint="кабель CAT (USB Type-C → виртуальный COM-порт, 8N1)",
+        cable_hint=tr("кабель CAT (USB Type-C → виртуальный COM-порт, 8N1)"),
         note=(
-            "FT-710 использует «новый» текстовый CAT Yaesu: частота "
+            tr("FT-710 использует «новый» текстовый CAT Yaesu: частота "
             "передаётся 11 цифрами (FA00014250000;), мода — MD0x. "
             "Скорость должна совпадать с настройкой CAT в меню трансивера "
-            "(4800…115200 бод); после команды нужна пауза около 20 мс."
+            "(4800…115200 бод); после команды нужна пауза около 20 мс.")
         ),
         freq_digits=11,
         quirks={"ids": ("0800",)},
@@ -4354,10 +4358,10 @@ YAESU_PROFILES: dict[str, YaesuCatProfile] = {
         default_baud=4800,
         stopbits=2,
         write_delay=0.02,
-        cable_hint="кабель CAT (RS-232, 8N2, 4800 бод)",
+        cable_hint=tr("кабель CAT (RS-232, 8N2, 4800 бод)"),
         note=(
-            "Частота читается из блока статуса (команда 10H, 16 байт). "
-            "Меню 8-1 CAT RATE — 4800 бод."
+            tr("Частота читается из блока статуса (команда 10H, 16 байт). "
+            "Меню 8-1 CAT RATE — 4800 бод.")
         ),
         mode_set=_FT1000MP_MODES_SET,
         mode_get=_FT1000MP_MODES_GET,
@@ -4376,10 +4380,10 @@ YAESU_PROFILES: dict[str, YaesuCatProfile] = {
         default_baud=4800,
         stopbits=2,
         write_delay=0.02,
-        cable_hint="кабель CAT/CLONE (6-pin mini-DIN, 8N2, 4800 бод)",
+        cable_hint=tr("кабель CAT/CLONE (6-pin mini-DIN, 8N2, 4800 бод)"),
         note=(
-            "У FT-600 разъём «CLONE» (6-pin mini-DIN), нужен переходник. "
-            "Диапазон режимов меньше, чем у FT-1000MP."
+            tr("У FT-600 разъём «CLONE» (6-pin mini-DIN), нужен переходник. "
+            "Диапазон режимов меньше, чем у FT-1000MP.")
         ),
         mode_set=_FT600_MODES_SET,
         mode_get=_FT600_MODES_GET,
@@ -4399,12 +4403,12 @@ YAESU_PROFILES: dict[str, YaesuCatProfile] = {
         default_baud=4800,
         stopbits=2,
         write_delay=0.05,
-        cable_hint="кабель CAT (6-pin mini-DIN, 8N2, 4800 бод)",
+        cable_hint=tr("кабель CAT (6-pin mini-DIN, 8N2, 4800 бод)"),
         note=(
-            "FT-850 и FT-890 — одинаковые аппараты, CAT-протокол общий "
+            tr("FT-850 и FT-890 — одинаковые аппараты, CAT-протокол общий "
             "(как у FT-840). Блок статуса — 19 байт, частота в байтах "
             "2–4 как двоичное число ×10. Отдельного цифрового режима нет: "
-            "RTTY/PSK работают в LSB/USB."
+            "RTTY/PSK работают в LSB/USB.")
         ),
         mode_set=_FT850_MODES_SET,
         mode_get=_FT850_MODES_GET,
@@ -4504,13 +4508,13 @@ KENWOOD_PROFILES: dict[str, KenwoodCatProfile] = {
         default_baud=9600,
         stopbits=1,
         write_delay=0.01,
-        cable_hint="USB-кабель (CDC/FTDI, 8N1)",
+        cable_hint=tr("USB-кабель (CDC/FTDI, 8N1)"),
         note=(
-            "uSDX/uSDX+ эмулирует Kenwood TS-480 (FA, MD, ID, IF). "
+            tr("uSDX/uSDX+ эмулирует Kenwood TS-480 (FA, MD, ID, IF). "
             "Скорость должна совпадать с прошивкой: по умолчанию в "
             "программе 9600 бод; в QCX-SSB и старых (tr)uSDX — 38400, "
             "в новых (tr)uSDX R2.00t+ — 115200. "
-            "S-метр по CAT не передаётся."
+            "S-метр по CAT не передаётся.")
         ),
         mode_set=KENWOOD_USDX_SET_MODES,
         quirks={"id": "020"},
@@ -4580,8 +4584,8 @@ class _SerialRigBase:
     def open(self) -> None:
         if serial is None:
             raise self.ERROR(
-                "Для связи с трансивером нужен пакет pyserial:\n"
-                "  pip install pyserial"
+                tr("Для связи с трансивером нужен пакет pyserial:\n"
+                "  pip install pyserial")
             )
         if self._handle is not None:
             return
@@ -4601,7 +4605,7 @@ class _SerialRigBase:
             )
         except Exception as exc:  # noqa: BLE001 - текст показываем пользователю
             raise self.ERROR(
-                f"Не удалось открыть {self.port}: {exc}"
+                f"{tr(KEYS[663])}{self.port}: {exc}"
             ) from exc
         CivRig._release_control_lines(self._handle)
         try:
@@ -4631,13 +4635,13 @@ class _SerialRigBase:
                 handle.close()
             except Exception:  # noqa: BLE001
                 pass
-        raise self.ERROR(f"Ошибка связи с трансивером: {exc}") from exc
+        raise self.ERROR(f"{tr(KEYS[666])}{exc}") from exc
 
     def _write(self, data: bytes) -> None:
         with self._lock:
             handle = self._handle
             if handle is None:
-                raise self.ERROR("Трансивер не подключён.")
+                raise self.ERROR(tr("Трансивер не подключён."))
             try:
                 handle.write(data)
                 handle.flush()
@@ -4651,7 +4655,7 @@ class _SerialRigBase:
         with self._lock:
             handle = self._handle
             if handle is None:
-                raise self.ERROR("Трансивер не подключён.")
+                raise self.ERROR(tr("Трансивер не подключён."))
             data = bytearray()
             deadline = time.monotonic() + max(self.timeout * 2, 1.2)
             while len(data) < count and time.monotonic() < deadline:
@@ -4664,14 +4668,14 @@ class _SerialRigBase:
                 else:
                     time.sleep(0.01)
         if len(data) < count:
-            raise self.ERROR("Нет ответа от трансивера.")
+            raise self.ERROR(tr("Нет ответа от трансивера."))
         return bytes(data)
 
     def _read_until(self, terminator: bytes = b";") -> str:
         with self._lock:
             handle = self._handle
             if handle is None:
-                raise self.ERROR("Трансивер не подключён.")
+                raise self.ERROR(tr("Трансивер не подключён."))
             data = bytearray()
             deadline = time.monotonic() + max(self.timeout * 2, 1.2)
             while terminator not in data and time.monotonic() < deadline:
@@ -4687,8 +4691,8 @@ class _SerialRigBase:
         index = text.find(terminator.decode("ascii"))
         if index < 0:
             if not text:
-                raise self.ERROR("Нет ответа от трансивера.")
-            raise self.ERROR(f"Некорректный ответ трансивера: {text!r}")
+                raise self.ERROR(tr("Нет ответа от трансивера."))
+            raise self.ERROR(f"{tr(KEYS[643])}{text!r}")
         return text[:index]
 
 
@@ -4702,7 +4706,7 @@ class YaesuAsciiRig(_SerialRigBase):
         with self._lock:
             handle = self._handle
             if handle is None:
-                raise YaesuCatError("Трансивер не подключён.")
+                raise YaesuCatError(tr("Трансивер не подключён."))
             try:
                 handle.reset_input_buffer()
             except Exception:  # noqa: BLE001
@@ -4711,7 +4715,7 @@ class YaesuAsciiRig(_SerialRigBase):
         reply = self._read_until()
         if not reply.upper().startswith(command[:2].upper()):
             raise YaesuCatError(
-                f"Неожиданный ответ на «{command}»: {reply!r}"
+                f"{tr(KEYS[669])}{command}»: {reply!r}"
             )
         return reply
 
@@ -4720,21 +4724,21 @@ class YaesuAsciiRig(_SerialRigBase):
     def parse_frequency(reply: str) -> int:
         digits = "".join(ch for ch in reply[2:] if ch.isdigit())
         if not digits:
-            raise YaesuCatError(f"В ответе нет частоты: {reply!r}")
+            raise YaesuCatError(f"{tr(KEYS[670])}{reply!r}")
         return int(digits)
 
     @staticmethod
     def build_frequency(command: str, frequency: int, digits: int = 9) -> str:
         frequency = int(frequency)
         if frequency <= 0:
-            raise YaesuCatError("Некорректная частота.")
+            raise YaesuCatError(tr("Некорректная частота."))
         return f"{command}{frequency:0{digits}d}"
 
     @staticmethod
     def parse_mode(reply: str) -> str:
         code = reply[-1:].upper() if len(reply) > 2 else ""
         if not code:
-            raise YaesuCatError(f"В ответе нет режима: {reply!r}")
+            raise YaesuCatError(f"{tr(KEYS[671])}{reply!r}")
         return YAESU_ASCII_MODES.get(code, f"MD-{code}")
 
     @staticmethod
@@ -4772,7 +4776,7 @@ class YaesuAsciiRig(_SerialRigBase):
         code = YAESU_ASCII_SET_MODES.get(mode.strip().upper())
         if code is None:
             raise YaesuCatError(
-                f"Трансивер не поддерживает режим «{mode}»."
+                f"{tr(KEYS[668])}{mode}»."
             )
         self._send(f"MD0{code}")
 
@@ -4783,7 +4787,7 @@ class YaesuBinaryRig(_SerialRigBase):
         with self._lock:
             handle = self._handle
             if handle is None:
-                raise YaesuCatError("Трансивер не подключён.")
+                raise YaesuCatError(tr("Трансивер не подключён."))
             try:
                 handle.reset_input_buffer()
             except Exception:  # noqa: BLE001
@@ -4808,7 +4812,7 @@ class YaesuBinaryRig(_SerialRigBase):
         """
         frequency = int(frequency)
         if frequency <= 0:
-            raise YaesuCatError("Некорректная частота.")
+            raise YaesuCatError(tr("Некорректная частота."))
         value = frequency // 10
         text = f"{value:0{digits}d}"[-digits:]
         return bytes(
@@ -4820,7 +4824,7 @@ class YaesuBinaryRig(_SerialRigBase):
     def decode_bcd(data: bytes, swap_nibbles: bool = False) -> int:
         """Обратное преобразование к encode_bcd (без множителя 10 Гц)."""
         if not data:
-            raise YaesuCatError("Пустой BCD-код частоты.")
+            raise YaesuCatError(tr("Пустой BCD-код частоты."))
         value = 0
         for raw in reversed(bytes(data)):
             byte = int(raw)
@@ -4828,7 +4832,7 @@ class YaesuBinaryRig(_SerialRigBase):
                 byte = ((byte & 0x0F) << 4) | (byte >> 4)
             high, low = byte >> 4, byte & 0x0F
             if high > 9 or low > 9:
-                raise YaesuCatError("Некорректный BCD-код частоты.")
+                raise YaesuCatError(tr("Некорректный BCD-код частоты."))
             value = value * 100 + high * 10 + low
         return value
 
@@ -4840,15 +4844,15 @@ class YaesuBinaryRig(_SerialRigBase):
         if profile.freq_kind == "binary3":
             chunk = raw[offset:offset + 3]
             if len(chunk) < 3:
-                raise YaesuCatError("Блок статуса короче ожидаемого.")
+                raise YaesuCatError(tr("Блок статуса короче ожидаемого."))
             value = int.from_bytes(chunk, "big") * 10
             if not _frequency_is_plausible(value):
-                raise YaesuCatError("Трансивер вернул неправдоподобную частоту.")
+                raise YaesuCatError(tr("Трансивер вернул неправдоподобную частоту."))
             return value
 
         chunk = raw[offset:offset + 4]
         if len(chunk) < 4:
-            raise YaesuCatError("Блок статуса короче ожидаемого.")
+            raise YaesuCatError(tr("Блок статуса короче ожидаемого."))
         # В блоке статуса FT-1000MP полубайты в байтах переставлены местами
         for swap in (True, False):
             try:
@@ -4857,13 +4861,13 @@ class YaesuBinaryRig(_SerialRigBase):
                 continue
             if _frequency_is_plausible(value):
                 return value
-        raise YaesuCatError("Не удалось разобрать частоту из блока статуса.")
+        raise YaesuCatError(tr("Не удалось разобрать частоту из блока статуса."))
 
     @staticmethod
     def parse_status_mode(raw: bytes, profile: YaesuCatProfile) -> str:
         index = profile.mode_offset
         if index >= len(raw):
-            raise YaesuCatError("Блок статуса короче ожидаемого.")
+            raise YaesuCatError(tr("Блок статуса короче ожидаемого."))
         code = raw[index] & 0x07
         mode = profile.mode_get.get(code, f"0x{code:02X}")
         if (
@@ -4909,7 +4913,7 @@ class YaesuBinaryRig(_SerialRigBase):
         code = self.profile.mode_set.get(mode.strip().upper())
         if code is None:
             raise YaesuCatError(
-                f"Трансивер не поддерживает режим «{mode}»."
+                f"{tr(KEYS[668])}{mode}»."
             )
         self._write(bytes([0x00, 0x00, 0x00, int(code), 0x0C]))
 
@@ -4925,7 +4929,7 @@ class KenwoodAsciiRig(_SerialRigBase):
         with self._lock:
             handle = self._handle
             if handle is None:
-                raise KenwoodCatError("Трансивер не подключён.")
+                raise KenwoodCatError(tr("Трансивер не подключён."))
             try:
                 handle.reset_input_buffer()
             except Exception:  # noqa: BLE001
@@ -4934,7 +4938,7 @@ class KenwoodAsciiRig(_SerialRigBase):
         reply = self._read_until()
         if not reply.upper().startswith(command[:2].upper()):
             raise KenwoodCatError(
-                f"Неожиданный ответ на «{command}»: {reply!r}"
+                f"{tr(KEYS[669])}{command}»: {reply!r}"
             )
         return reply
 
@@ -4943,31 +4947,31 @@ class KenwoodAsciiRig(_SerialRigBase):
     def parse_frequency(reply: str) -> int:
         digits = "".join(ch for ch in reply[2:] if ch.isdigit())
         if not digits:
-            raise KenwoodCatError(f"В ответе нет частоты: {reply!r}")
+            raise KenwoodCatError(f"{tr(KEYS[670])}{reply!r}")
         value = int(digits)
         if not _frequency_is_plausible(value):
-            raise KenwoodCatError("Трансивер вернул неправдоподобную частоту.")
+            raise KenwoodCatError(tr("Трансивер вернул неправдоподобную частоту."))
         return value
 
     @staticmethod
     def build_frequency(command: str, frequency: int, digits: int = 11) -> str:
         frequency = int(frequency)
         if frequency <= 0:
-            raise KenwoodCatError("Некорректная частота.")
+            raise KenwoodCatError(tr("Некорректная частота."))
         return f"{command}{frequency:0{digits}d}"
 
     @staticmethod
     def parse_mode(reply: str) -> str:
         code = reply[-1:].upper() if len(reply) > 2 else ""
         if not code:
-            raise KenwoodCatError(f"В ответе нет режима: {reply!r}")
+            raise KenwoodCatError(f"{tr(KEYS[671])}{reply!r}")
         return KENWOOD_MODE_NAMES.get(code, f"MD-{code}")
 
     @staticmethod
     def parse_id(reply: str) -> str:
         digits = "".join(ch for ch in reply[2:] if ch.isdigit())
         if not digits:
-            raise KenwoodCatError(f"В ответе нет идентификатора: {reply!r}")
+            raise KenwoodCatError(f"{tr(KEYS[672])}{reply!r}")
         return digits
 
     @staticmethod
@@ -5011,7 +5015,7 @@ class KenwoodAsciiRig(_SerialRigBase):
         code = table.get(mode.strip().upper())
         if code is None:
             raise KenwoodCatError(
-                f"Трансивер не поддерживает режим «{mode}»."
+                f"{tr(KEYS[668])}{mode}»."
             )
         self._send(f"MD{code}")
 
@@ -5158,7 +5162,7 @@ class G90Monitor:
                 continue
 
         raise G90Error(
-            f"Не удалось подключиться к трансиверу на {port}:\n"
+            f"{tr(KEYS[673])}{port}:\n"
             f"{last_exc}"
         ) from last_exc
 
@@ -5205,7 +5209,7 @@ class G90Monitor:
         with self._lock:
             client = self._client
         if client is None:
-            raise G90Error("Трансивер не подключён.")
+            raise G90Error(tr("Трансивер не подключён."))
         client.set_frequency(int(frequency))
         with self._lock:
             if self._state is not None:
@@ -5594,11 +5598,11 @@ class LogbookDB:
         if date_to:
             sql += " AND qso_date <= ?"
             params.append(date_to)
-        if qsl == "Ожидают ответа":
+        if qsl == tr("Ожидают ответа"):
             sql += " AND qsl_sent = 'Y' AND qsl_recv != 'Y'"
-        elif qsl == "Получены":
+        elif qsl == tr("Получены"):
             sql += " AND qsl_recv = 'Y'"
-        elif qsl == "Не отправлены":
+        elif qsl == tr("Не отправлены"):
             sql += " AND qsl_sent != 'Y'"
 
         sql += " ORDER BY qso_date DESC, time_on DESC, id DESC"
@@ -5732,7 +5736,7 @@ class LogbookDB:
                     awards_confirmed.setdefault(category, set()).update(codes)
 
         awards_progress = [
-            ("DXCC (страны)", countries, countries_confirmed),
+            (tr("DXCC (страны)"), countries, countries_confirmed),
         ]
         for category in ("RDA", "RAFA", "IOTA", "WFF"):
             awards_progress.append(
@@ -5743,7 +5747,7 @@ class LogbookDB:
                 )
             )
         awards_progress.append(
-            ("Квадраты локатора", len(grids_worked), len(grids_confirmed))
+            (tr("Квадраты локатора"), len(grids_worked), len(grids_confirmed))
         )
 
         return {
@@ -5775,26 +5779,26 @@ class LogbookDB:
 # Демонстрационные связи: (дней назад, время UTC, позывной, диапазон, мода,
 # RST передан, RST принят, имя, QTH, локатор, страна, мощность, комментарий)
 DEMO_QSOS = [
-    (1, "08:12", "R1ABC", "20m", "FT8", "599", "599", "Иван", "Москва", "KO85", "Россия", "100 Вт", "Стабильный сигнал, -08 дБ"),
-    (2, "16:40", "DL1ABC", "40m", "SSB", "59", "58", "Hans", "Берлин", "JO62", "Германия", "100 Вт", "Хорошее прохождение"),
-    (4, "05:25", "K1JT", "20m", "FT8", "599", "599", "Joe", "Принстон", "FN20", "США", "50 Вт", "Автор WSJT-X"),
-    (5, "21:03", "JA1XYZ", "15m", "CW", "599", "579", "Ken", "Токио", "PM95", "Япония", "100 Вт", "Долгий путь"),
-    (7, "12:18", "RW4AA", "10m", "SSB", "59", "59", "Алексей", "Самара", "LO53", "Россия", "100 Вт", ""),
-    (8, "18:55", "SP9XXX", "80m", "SSB", "59", "57", "Piotr", "Краков", "JO90", "Польша", "100 Вт", "Небольшой QSB"),
-    (9, "06:47", "F5ABC", "30m", "CW", "599", "599", "Jean", "Лион", "JN25", "Франция", "50 Вт", "QRP"),
-    (11, "14:30", "I2XYZ", "17m", "FT4", "599", "599", "Marco", "Милан", "JN45", "Италия", "50 Вт", ""),
-    (12, "09:10", "OH2BH", "12m", "CW", "599", "599", "Martti", "Хельсинки", "KP20", "Финляндия", "100 Вт", "Классика"),
-    (14, "19:22", "LZ1AA", "160m", "CW", "599", "559", "Georgi", "София", "KN12", "Болгария", "100 Вт", "Ночная связь"),
-    (15, "07:05", "RA0QQ", "20m", "SSB", "59", "58", "Олег", "Иркутск", "OO22", "Россия", "100 Вт", ""),
-    (16, "22:40", "UB3ABC", "2m", "FM", "59", "59", "Дмитрий", "Тула", "KO84", "Россия", "50 Вт", "Через репитер"),
-    (18, "11:15", "EA4DD", "15m", "FT8", "599", "599", "Carlos", "Мадрид", "IN80", "Испания", "100 Вт", ""),
-    (19, "20:08", "PY2XX", "10m", "SSB", "59", "57", "Paulo", "Сан-Паулу", "GG66", "Бразилия", "100 Вт", "Громко"),
-    (21, "04:50", "VK3ZZ", "20m", "FT8", "599", "599", "Bill", "Мельбурн", "QF22", "Австралия", "100 Вт", "Редкое открытие"),
-    (23, "17:37", "UA9MA", "40m", "CW", "599", "599", "Сергей", "Омск", "MO64", "Россия", "100 Вт", ""),
-    (25, "13:02", "YO3BBB", "6m", "SSB", "59", "55", "Andrei", "Бухарест", "KN34", "Румыния", "50 Вт", "Спорадик E"),
-    (26, "10:44", "4X1AA", "17m", "FT8", "599", "599", "David", "Тель-Авив", "KM72", "Израиль", "100 Вт", ""),
-    (28, "23:11", "ZL1AA", "80m", "CW", "599", "579", "John", "Окленд", "RF73", "Новая Зеландия", "100 Вт", "Long path"),
-    (30, "15:26", "UA3XYZ", "20m", "RTTY", "599", "599", "Николай", "Калуга", "KO84", "Россия", "100 Вт", ""),
+    (1, "08:12", "R1ABC", "20m", "FT8", "599", "599", tr("Иван"), tr("Москва"), "KO85", tr("Россия"), tr("100 Вт"), tr("Стабильный сигнал, -08 дБ")),
+    (2, "16:40", "DL1ABC", "40m", "SSB", "59", "58", "Hans", tr("Берлин"), "JO62", tr("Германия"), tr("100 Вт"), tr("Хорошее прохождение")),
+    (4, "05:25", "K1JT", "20m", "FT8", "599", "599", "Joe", tr("Принстон"), "FN20", tr("США"), tr("50 Вт"), tr("Автор WSJT-X")),
+    (5, "21:03", "JA1XYZ", "15m", "CW", "599", "579", "Ken", tr("Токио"), "PM95", tr("Япония"), tr("100 Вт"), tr("Долгий путь")),
+    (7, "12:18", "RW4AA", "10m", "SSB", "59", "59", tr("Алексей"), tr("Самара"), "LO53", tr("Россия"), tr("100 Вт"), ""),
+    (8, "18:55", "SP9XXX", "80m", "SSB", "59", "57", "Piotr", tr("Краков"), "JO90", tr("Польша"), tr("100 Вт"), tr("Небольшой QSB")),
+    (9, "06:47", "F5ABC", "30m", "CW", "599", "599", "Jean", tr("Лион"), "JN25", tr("Франция"), tr("50 Вт"), "QRP"),
+    (11, "14:30", "I2XYZ", "17m", "FT4", "599", "599", "Marco", tr("Милан"), "JN45", tr("Италия"), tr("50 Вт"), ""),
+    (12, "09:10", "OH2BH", "12m", "CW", "599", "599", "Martti", tr("Хельсинки"), "KP20", tr("Финляндия"), tr("100 Вт"), tr("Классика")),
+    (14, "19:22", "LZ1AA", "160m", "CW", "599", "559", "Georgi", tr("София"), "KN12", tr("Болгария"), tr("100 Вт"), tr("Ночная связь")),
+    (15, "07:05", "RA0QQ", "20m", "SSB", "59", "58", tr("Олег"), tr("Иркутск"), "OO22", tr("Россия"), tr("100 Вт"), ""),
+    (16, "22:40", "UB3ABC", "2m", "FM", "59", "59", tr("Дмитрий"), tr("Тула"), "KO84", tr("Россия"), tr("50 Вт"), tr("Через репитер")),
+    (18, "11:15", "EA4DD", "15m", "FT8", "599", "599", "Carlos", tr("Мадрид"), "IN80", tr("Испания"), tr("100 Вт"), ""),
+    (19, "20:08", "PY2XX", "10m", "SSB", "59", "57", "Paulo", tr("Сан-Паулу"), "GG66", tr("Бразилия"), tr("100 Вт"), tr("Громко")),
+    (21, "04:50", "VK3ZZ", "20m", "FT8", "599", "599", "Bill", tr("Мельбурн"), "QF22", tr("Австралия"), tr("100 Вт"), tr("Редкое открытие")),
+    (23, "17:37", "UA9MA", "40m", "CW", "599", "599", tr("Сергей"), tr("Омск"), "MO64", tr("Россия"), tr("100 Вт"), ""),
+    (25, "13:02", "YO3BBB", "6m", "SSB", "59", "55", "Andrei", tr("Бухарест"), "KN34", tr("Румыния"), tr("50 Вт"), tr("Спорадик E")),
+    (26, "10:44", "4X1AA", "17m", "FT8", "599", "599", "David", tr("Тель-Авив"), "KM72", tr("Израиль"), tr("100 Вт"), ""),
+    (28, "23:11", "ZL1AA", "80m", "CW", "599", "579", "John", tr("Окленд"), "RF73", tr("Новая Зеландия"), tr("100 Вт"), "Long path"),
+    (30, "15:26", "UA3XYZ", "20m", "RTTY", "599", "599", tr("Николай"), tr("Калуга"), "KO84", tr("Россия"), tr("100 Вт"), ""),
 ]
 
 
@@ -5824,9 +5828,9 @@ def describe_worked(
 
     new_slots: list[str] = []
     if country and country not in known.get("countries", set()):
-        new_slots.append("новая страна")
+        new_slots.append(tr("новая страна"))
     if grid and grid not in known.get("grids", set()):
-        new_slots.append("новый квадрат")
+        new_slots.append(tr("новый квадрат"))
     new_awards = [
         f"{category} {code}"
         for category, codes in awards.items()
@@ -5837,25 +5841,25 @@ def describe_worked(
         shown = ", ".join(new_awards[:3])
         if len(new_awards) > 3:
             shown += f" +{len(new_awards) - 3}"
-        new_slots.append("новые награды: " + shown)
+        new_slots.append(tr("новые награды: ") + shown)
 
     count = int(summary.get("count", 0))
     if not count:
-        text = "Новый позывной"
+        text = tr("Новый позывной")
     else:
         last = summary.get("last") or {}
-        text = f"Работано: {count} QSO"
+        text = f"{tr(KEYS[674])}{count} QSO"
         if last.get("qso_date"):
-            text += f" · последнее {last['qso_date']}"
+            text += f"{tr(KEYS[675])}{last['qso_date']}"
         worked_call = summary.get("callsign", "")
         if worked_call and worked_call != call:
-            text += f" (как {worked_call})"
+            text += f"{tr(KEYS[676])}{worked_call})"
         if band and band not in summary.get("bands", set()):
-            new_slots.insert(0, "новый диапазон")
+            new_slots.insert(0, tr("новый диапазон"))
         if mode and mode not in summary.get("modes", set()):
-            new_slots.append("новая мода")
+            new_slots.append(tr("новая мода"))
         if not new_slots:
-            new_slots.append("всё уже было")
+            new_slots.append(tr("всё уже было"))
             return text + " · " + ", ".join(new_slots), "worked"
 
     if new_slots:
@@ -5997,26 +6001,26 @@ class QsoForm(ttk.Frame):
         self.callsign_entry = self._add_callsign_row(0)
 
         row = 1
-        row = self._add_field(row, "qso_date", "Дата (UTC) *", width=16)
+        row = self._add_field(row, "qso_date", tr("Дата (UTC) *"), width=16)
         row = self._add_clock_row(row)
         row = self._add_field(
-            row, "band", "Диапазон *", width=10,
+            row, "band", tr("Диапазон *"), width=10,
             values=list(BAND_NAMES), on_select=self._on_band_change,
         )
-        row = self._add_field(row, "freq", "Частота, МГц", width=16)
+        row = self._add_field(row, "freq", tr("Частота, МГц"), width=16)
         row = self._add_field(
-            row, "mode", "Мода *", width=10, values=list(MODES)
+            row, "mode", tr("Мода *"), width=10, values=list(MODES)
         )
-        row = self._add_field(row, "rst_sent", "RST передан", width=10)
-        row = self._add_field(row, "rst_recv", "RST принят", width=10)
-        row = self._add_field(row, "name", "Имя", width=20)
+        row = self._add_field(row, "rst_sent", tr("RST передан"), width=10)
+        row = self._add_field(row, "rst_recv", tr("RST принят"), width=10)
+        row = self._add_field(row, "name", tr("Имя"), width=20)
         row = self._add_field(row, "qth", "QTH", width=20)
-        row = self._add_field(row, "grid", "QTH-локатор", width=16)
-        row = self._add_field(row, "country", "Страна", width=20)
-        row = self._add_field(row, "operator", "Оператор", width=20)
-        row = self._add_field(row, "awards", "Награды", width=24)
+        row = self._add_field(row, "grid", tr("QTH-локатор"), width=16)
+        row = self._add_field(row, "country", tr("Страна"), width=20)
+        row = self._add_field(row, "operator", tr("Оператор"), width=20)
+        row = self._add_field(row, "awards", tr("Награды"), width=24)
 
-        ttk.Label(self.body, text="Комментарий").grid(
+        ttk.Label(self.body, text=tr("Комментарий")).grid(
             row=row, column=0, sticky="ne", padx=(0, 8), pady=3
         )
         self.comment_text = tk.Text(
@@ -6035,7 +6039,7 @@ class QsoForm(ttk.Frame):
         row += 1
 
         ttk.Label(
-            self.body, text="* — обязательные поля", style="Hint.TLabel"
+            self.body, text=tr("* — обязательные поля"), style="Hint.TLabel"
         ).grid(row=row, column=0, columnspan=2, sticky="w", pady=(4, 0))
 
         self.worked = WorkedIndicator(
@@ -6047,18 +6051,18 @@ class QsoForm(ttk.Frame):
         self._bind_mousewheel(self.canvas)
 
         self.save_button = ttk.Button(
-            footer, text="Сохранить QSO", style="Accent.TButton",
+            footer, text=tr("Сохранить QSO"), style="Accent.TButton",
             command=self.save,
         )
         self.save_button.pack(fill="x")
         actions = ttk.Frame(footer)
         actions.pack(fill="x", pady=(6, 0))
         self.rig_button = ttk.Button(
-            actions, text=f"Из {self._rig_short()}", command=self.fill_from_rig
+            actions, text=f"{tr(KEYS[677])}{self._rig_short()}", command=self.fill_from_rig
         )
         self.rig_button.pack(side="left", fill="x", expand=True)
         ttk.Button(
-            actions, text="Очистить", command=self.clear
+            actions, text=tr("Очистить"), command=self.clear
         ).pack(side="left", fill="x", expand=True, padx=(6, 0))
         self.status_label = ttk.Label(
             footer, text="", style="Hint.TLabel", wraplength=300,
@@ -6067,7 +6071,7 @@ class QsoForm(ttk.Frame):
         self.status_label.pack(fill="x", pady=(6, 0))
 
     def _add_callsign_row(self, row: int) -> ttk.Entry:
-        ttk.Label(self.body, text="Позывной *").grid(
+        ttk.Label(self.body, text=tr("Позывной *")).grid(
             row=row, column=0, sticky="e", padx=(0, 8), pady=3
         )
         self.callsign_cell = ttk.Frame(self.body)
@@ -6080,7 +6084,7 @@ class QsoForm(ttk.Frame):
         entry.pack(side="left", fill="x", expand=True)
         entry.bind("<Return>", self._on_save_shortcut)
         self.lookup_button = ttk.Button(
-            fields, text="Найти", width=7, command=self.lookup_callsign
+            fields, text=tr("Найти"), width=7, command=self.lookup_callsign
         )
         self.lookup_button.pack(side="left", padx=(6, 0))
         return entry
@@ -6114,7 +6118,7 @@ class QsoForm(ttk.Frame):
 
     def _add_clock_row(self, row: int) -> int:
         """Строка с текущим временем UTC, обновляется в реальном времени."""
-        ttk.Label(self.body, text="Время (UTC)").grid(
+        ttk.Label(self.body, text=tr("Время (UTC)")).grid(
             row=row, column=0, sticky="e", padx=(0, 8), pady=3
         )
         self.time_var = tk.StringVar()
@@ -6263,7 +6267,7 @@ class QsoForm(ttk.Frame):
         except ValueError as exc:
             self._set_status(str(exc), "error")
             messagebox.showerror(
-                "Проверка данных", str(exc), parent=self.app.root
+                tr("Проверка данных"), str(exc), parent=self.app.root
             )
             return None
 
@@ -6273,13 +6277,13 @@ class QsoForm(ttk.Frame):
         if similar:
             other = similar[0]
             question = (
-                "Похожее QSO уже есть в журнале:\n\n"
+                tr("Похожее QSO уже есть в журнале:\n\n") +
                 f"{other.get('qso_date', '')} {other.get('time_on', '')} UTC · "
                 f"{other.get('callsign', '')} · {other.get('band', '')} · "
-                f"{other.get('mode', '')}\n\nВсё равно сохранить?"
+                f"{other.get('mode', '')}{tr(KEYS[678])}"
             )
             if not messagebox.askyesno(
-                "Возможный дубликат", question, parent=self.app.root
+                tr("Возможный дубликат"), question, parent=self.app.root
             ):
                 return None
 
@@ -6292,7 +6296,7 @@ class QsoForm(ttk.Frame):
         self.app.refresh([saved_id])
         self.app.after_qso_saved()
         self._set_status(
-            f"Сохранено: {qso['callsign']} · "
+            f"{tr(KEYS[679])}{qso['callsign']} · "
             f"{qso['qso_date']} {qso['time_on']} UTC"
         )
         self.focus_callsign()
@@ -6306,9 +6310,9 @@ class QsoForm(ttk.Frame):
         callsign = re.sub(r"\s+", "", raw).upper()
         if not CALLSIGN_RE.fullmatch(callsign) or not re.search(r"[A-Z]", callsign):
             messagebox.showwarning(
-                "Поиск позывного",
-                "Сначала введите корректный позывной, например R1ABC "
-                "или R1ABC/P.",
+                tr("Поиск позывного"),
+                tr("Сначала введите корректный позывной, например R1ABC "
+                "или R1ABC/P."),
                 parent=self.app.root,
             )
             self.callsign_entry.focus_set()
@@ -6316,8 +6320,8 @@ class QsoForm(ttk.Frame):
 
         self.vars["callsign"].set(callsign)
         self._lookup_queue = queue.Queue()
-        self.lookup_button.configure(state="disabled", text="Поиск…")
-        self._set_status("Запрос к QRZ.RU / HamQTH / HamLog.online…")
+        self.lookup_button.configure(state="disabled", text=tr("Поиск…"))
+        self._set_status(tr("Запрос к QRZ.RU / HamQTH / HamLog.online…"))
         thread = threading.Thread(
             target=self._lookup_worker, args=(callsign,), daemon=True
         )
@@ -6350,7 +6354,7 @@ class QsoForm(ttk.Frame):
         self._lookup_job = None
         self._lookup_queue = None
         try:
-            self.lookup_button.configure(state="normal", text="Найти")
+            self.lookup_button.configure(state="normal", text=tr("Найти"))
         except tk.TclError:
             pass
 
@@ -6362,7 +6366,7 @@ class QsoForm(ttk.Frame):
     def _apply_lookup_result(self, result: LookupResult) -> None:
         found = result.fields()
         if not found:
-            text = result.summary or "Данные не найдены."
+            text = result.summary or tr("Данные не найдены.")
             self._set_status(text, "error" if result.notes else "hint")
             return
 
@@ -6374,12 +6378,12 @@ class QsoForm(ttk.Frame):
         ]
         if replace:
             question = (
-                "Некоторые поля уже заполнены:\n"
+                tr("Некоторые поля уже заполнены:\n")
                 + ", ".join(replace)
-                + "\n\nЗаменить их найденными данными?"
+                + tr("\n\nЗаменить их найденными данными?")
             )
             if messagebox.askyesno(
-                "Найденные данные", question, parent=self.app.root
+                tr("Найденные данные"), question, parent=self.app.root
             ):
                 fill = found
             else:
@@ -6393,9 +6397,9 @@ class QsoForm(ttk.Frame):
         for key, value in fill.items():
             self.vars[key].set(value)
 
-        status = result.summary or "Данные найдены."
+        status = result.summary or tr("Данные найдены.")
         if replace and fill is not found:
-            status += " · непустые поля оставлены без изменений"
+            status += tr(" · непустые поля оставлены без изменений")
         self._set_status(status)
 
     def _rig_short(self) -> str:
@@ -6427,11 +6431,11 @@ class QsoForm(ttk.Frame):
 
         if changed and notify:
             status = (
-                f"Из {self._rig_short()}: "
-                f"{format_freq(state.freq_mhz)} МГц · {state.mode}"
+                f"{tr(KEYS[677])}{self._rig_short()}: "
+                f"{format_freq(state.freq_mhz)}{tr(KEYS[680])}{state.mode}"
             )
             if state.s_meter is not None:
-                status += f" · S-метр {state.s_meter}"
+                status += f"{tr(KEYS[681])}{state.s_meter}"
             self._set_status(status)
 
     def fill_from_rig(self) -> None:
@@ -6441,9 +6445,9 @@ class QsoForm(ttk.Frame):
         if rig is None or not rig.connected:
             messagebox.showinfo(
                 rig_name,
-                "Трансивер не подключён.\n"
-                "Подключите его через меню «Инструменты» → "
-                f"«Подключить {rig_name}».",
+                tr("Трансивер не подключён.\n") +
+                tr("Подключите его через меню «Инструменты» → ") +
+                f"{tr(KEYS[682])}{rig_name}».",
                 parent=self.app.root,
             )
             return
@@ -6451,7 +6455,7 @@ class QsoForm(ttk.Frame):
         if state is None or not state.frequency:
             messagebox.showwarning(
                 rig_name,
-                "Трансивер не вернул данные. Попробуйте ещё раз.",
+                tr("Трансивер не вернул данные. Попробуйте ещё раз."),
                 parent=self.app.root,
             )
             return
@@ -6470,10 +6474,10 @@ class QsoForm(ttk.Frame):
         ]
         replaced = False
         if replace and not messagebox.askyesno(
-            f"Данные из {self._rig_short()}",
-            "Некоторые поля уже заполнены:\n"
+            f"{tr(KEYS[683])}{self._rig_short()}",
+            tr("Некоторые поля уже заполнены:\n")
             + ", ".join(replace)
-            + f"\n\nЗаменить их данными из {self._rig_short()}?",
+            + f"{tr(KEYS[684])}{self._rig_short()}?",
             parent=self.app.root,
         ):
             found = {
@@ -6491,15 +6495,15 @@ class QsoForm(ttk.Frame):
             self._last_band_default = format_freq(BANDS[band][2])
 
         status = (
-            f"Из {self._rig_short()}: "
-            f"{format_freq(state.freq_mhz)} МГц · {state.mode}"
+            f"{tr(KEYS[677])}{self._rig_short()}: "
+            f"{format_freq(state.freq_mhz)}{tr(KEYS[680])}{state.mode}"
         )
         if state.s_meter is not None:
-            status += f" · S-метр {state.s_meter}"
+            status += f"{tr(KEYS[681])}{state.s_meter}"
         if state.log_mode not in MODES:
-            status += " · мода не распознана, выберите вручную"
+            status += tr(" · мода не распознана, выберите вручную")
         elif replace and not replaced:
-            status += " · непустые поля оставлены без изменений"
+            status += tr(" · непустые поля оставлены без изменений")
         self._set_status(status)
 
     def _on_band_change(self, _event=None) -> None:
@@ -6531,23 +6535,25 @@ class RadioLogApp:
     """Главное окно журнала."""
 
     COLUMNS = [
-        ("qso_date", "Дата", 92, "center", False),
-        ("time_on", "Время", 58, "center", False),
-        ("callsign", "Позывной", 100, "w", True),
-        ("band", "Диапазон", 72, "center", False),
-        ("freq", "Частота", 80, "center", False),
-        ("mode", "Мода", 66, "center", False),
+        ("qso_date", tr("Дата"), 92, "center", False),
+        ("time_on", tr("Время"), 58, "center", False),
+        ("callsign", tr("Позывной"), 100, "w", True),
+        ("band", tr("Диапазон"), 72, "center", False),
+        ("freq", tr("Частота"), 80, "center", False),
+        ("mode", tr("Мода"), 66, "center", False),
         ("qsl", "QSL", 42, "center", False),
         ("rst", "RST", 70, "center", False),
-        ("name", "Имя", 100, "w", True),
+        ("name", tr("Имя"), 100, "w", True),
         ("qth", "QTH", 125, "w", True),
-        ("country", "Страна", 105, "w", True),
+        ("country", tr("Страна"), 105, "w", True),
     ]
 
     def __init__(self, root: tk.Tk, db_path: str | Path) -> None:
         self.root = root
         self.db = LogbookDB(db_path)
         self.settings = LookupSettings.load()
+        set_language(self.settings.language)
+        self.language_var = tk.StringVar(value=get_language())
         apply_profile(self.settings, self.settings.active_profile)
         self.callbook = Callbook(self.settings)
         self.theme = theme_from_settings(self.settings)
@@ -6585,7 +6591,7 @@ class RadioLogApp:
         self._sort_col = "qso_date"
         self._sort_desc = True
 
-        self.root.title(f"{APP_NAME} — {self.db.path.name}")
+        self.root.title(f"{tr(APP_NAME)} — {self.db.path.name}")
         self.root.minsize(980, 620)
         self._apply_geometry()
 
@@ -6660,10 +6666,10 @@ class RadioLogApp:
             )
             self.refresh()
             if count:
-                self._set_status(f"JTDX: импортировано {count} QSO")
+                self._set_status(f"{tr(KEYS[685])}{count} QSO")
         except Exception as exc:  # noqa: BLE001 - запуск не должен падать
             self._set_status(
-                f"JTDX: ошибка импорта — {exc or exc.__class__.__name__}",
+                f"{tr(KEYS[686])}{exc or exc.__class__.__name__}",
                 "error",
             )
 
@@ -7110,8 +7116,8 @@ class RadioLogApp:
             self.settings.save()
         except OSError as exc:
             messagebox.showerror(
-                "Оформление",
-                f"Не удалось сохранить настройки:\n{exc}",
+                tr("Оформление"),
+                f"{tr(KEYS[687])}{exc}",
                 parent=self.root,
             )
 
@@ -7122,6 +7128,21 @@ class RadioLogApp:
         except ValueError:
             index = 0
         self.set_theme(THEME_ORDER[(index + 1) % len(THEME_ORDER)])
+
+    def change_language(self, code: str) -> None:
+        """Сохраняет язык интерфейса и перезапускает журнал."""
+        code = code if code in LANGUAGES else "ru"
+        if code == get_language():
+            return
+        self.settings.language = code
+        self.settings.save()
+        set_language(code)
+        self.on_close()
+        try:
+            os.execv(sys.executable, [sys.executable] + list(sys.argv))
+        except OSError:
+            subprocess.Popen([sys.executable] + list(sys.argv))
+            raise SystemExit(0)
 
     def _init_variables(self) -> None:
         self.theme_var = tk.StringVar(value=self.theme)
@@ -7147,153 +7168,164 @@ class RadioLogApp:
 
         file_menu = tk.Menu(self.root, tearoff=0)
         file_menu.add_command(
-            label="Импорт ADIF…", accelerator="Ctrl+I", command=self.import_adif
+            label=tr("Импорт ADIF…"), accelerator="Ctrl+I", command=self.import_adif
         )
         file_menu.add_command(
-            label="Экспорт в ADIF…", accelerator="Ctrl+Shift+E",
+            label=tr("Экспорт в ADIF…"), accelerator="Ctrl+Shift+E",
             command=self.export_adif,
         )
         file_menu.add_command(
-            label="Экспорт в CSV…", accelerator="Ctrl+Shift+C",
+            label=tr("Экспорт в CSV…"), accelerator="Ctrl+Shift+C",
             command=self.export_csv,
         )
         file_menu.add_command(
-            label="Отправить в HamLog.online…",
+            label=tr("Отправить в HamLog.online…"),
             command=self.upload_to_hamlog,
         )
         file_menu.add_separator()
         file_menu.add_command(
-            label="Резервная копия базы…", command=self.backup_database
+            label=tr("Резервная копия базы…"), command=self.backup_database
         )
         file_menu.add_separator()
-        file_menu.add_command(label="Выход", command=self.on_close)
+        file_menu.add_command(label=tr("Выход"), command=self.on_close)
 
         edit_menu = tk.Menu(self.root, tearoff=0)
         edit_menu.add_command(
-            label="Новое QSO", accelerator="Ctrl+N", command=self.add_qso
+            label=tr("Новое QSO"), accelerator="Ctrl+N", command=self.add_qso
         )
         edit_menu.add_command(
-            label="Изменить QSO…", accelerator="Ctrl+E", command=self.edit_qso
+            label=tr("Изменить QSO…"), accelerator="Ctrl+E", command=self.edit_qso
         )
         edit_menu.add_command(
-            label="Удалить QSO", accelerator="Del", command=self.delete_qso
+            label=tr("Удалить QSO"), accelerator="Del", command=self.delete_qso
         )
         edit_menu.add_separator()
         edit_menu.add_command(
-            label="Обновить", accelerator="F5", command=self.refresh
+            label=tr("Обновить"), accelerator="F5", command=self.refresh
         )
 
         view_menu = tk.Menu(self.root, tearoff=0)
         for theme in THEME_ORDER:
             view_menu.add_radiobutton(
-                label=THEME_LABELS[theme],
+                label=tr(THEME_LABELS[theme]),
                 variable=self.theme_var,
                 value=theme,
                 command=lambda value=theme: self.set_theme(value),
             )
         view_menu.add_separator()
         view_menu.add_command(
-            label="Следующая тема", accelerator="Ctrl+D",
+            label=tr("Следующая тема"), accelerator="Ctrl+D",
             command=self.cycle_theme,
         )
+        view_menu.add_separator()
+        lang_menu = tk.Menu(view_menu, tearoff=0)
+        for code, title in LANGUAGES.items():
+            lang_menu.add_radiobutton(
+                label=title,
+                variable=self.language_var,
+                value=code,
+                command=lambda value=code: self.change_language(value),
+            )
+        view_menu.add_cascade(label=tr("Язык / Language"), menu=lang_menu)
+        self.lang_menu = lang_menu
 
         tools_menu = tk.Menu(self.root, tearoff=0)
         tools_menu.add_command(
-            label="Статистика…", accelerator="Ctrl+T", command=self.show_stats
+            label=tr("Статистика…"), accelerator="Ctrl+T", command=self.show_stats
         )
         tools_menu.add_command(
-            label="Карта и расстояние…", accelerator="Ctrl+M",
+            label=tr("Карта и расстояние…"), accelerator="Ctrl+M",
             command=self.show_map,
         )
         tools_menu.add_command(
-            label="Прогноз прохождения (КВ/УКВ)…",
+            label=tr("Прогноз прохождения (КВ/УКВ)…"),
             command=self.show_propagation,
         )
         tools_menu.add_separator()
         tools_menu.add_command(
-            label="Моя станция…", command=self.show_station_settings
+            label=tr("Моя станция…"), command=self.show_station_settings
         )
         tools_menu.add_command(
-            label="Профили станции…", command=self.show_station_profiles
+            label=tr("Профили станции…"), command=self.show_station_profiles
         )
         tools_menu.add_command(
-            label="Настройки поиска позывных…",
+            label=tr("Настройки поиска позывных…"),
             command=self.show_lookup_settings,
         )
         tools_menu.add_separator()
         self.rig_menu_index = tools_menu.index("end") + 1
         tools_menu.add_command(
-            label="Подключить CAT-трансивер", command=self.toggle_rig
+            label=tr("Подключить CAT-трансивер"), command=self.toggle_rig
         )
         tools_menu.add_command(
-            label="Настройки трансивера (CAT)…", command=self.show_g90_settings
+            label=tr("Настройки трансивера (CAT)…"), command=self.show_g90_settings
         )
         tools_menu.add_separator()
         tools_menu.add_command(
-            label="Настройки JTDX…",
+            label=tr("Настройки JTDX…"),
             command=lambda: JTDXSettingsDialog(self.root, self.settings),
         )
         self.udp_menu_index = tools_menu.index("end") + 1
         tools_menu.add_command(
-            label="WSJT-X / JTDX UDP: включить", command=self.toggle_udp
+            label=tr("WSJT-X / JTDX UDP: включить"), command=self.toggle_udp
         )
         tools_menu.add_command(
-            label="Настройки UDP…", command=self.show_udp_settings
+            label=tr("Настройки UDP…"), command=self.show_udp_settings
         )
         self.phone_menu_index = tools_menu.index("end") + 1
         tools_menu.add_command(
-            label="Приём QSO с телефона: включить",
+            label=tr("Приём QSO с телефона: включить"),
             command=self.toggle_phone_sync,
         )
         tools_menu.add_command(
-            label="Настройки приёма с телефона…",
+            label=tr("Настройки приёма с телефона…"),
             command=self.show_phone_sync_settings,
         )
         tools_menu.add_separator()
         tools_menu.add_command(
-            label="Кластеры…", accelerator="Ctrl+K", command=self.show_cluster
+            label=tr("Кластеры…"), accelerator="Ctrl+K", command=self.show_cluster
         )
         self.cluster_menu_index = tools_menu.index("end") + 1
         tools_menu.add_command(
-            label="DX-кластер: включить", command=self.toggle_cluster
+            label=tr("DX-кластер: включить"), command=self.toggle_cluster
         )
         tools_menu.add_command(
-            label="Настройки DX-кластера…", command=self.show_cluster_settings
+            label=tr("Настройки DX-кластера…"), command=self.show_cluster_settings
         )
         tools_menu.add_separator()
         tools_menu.add_command(
-            label="Добавить демо-данные", command=self.load_demo
+            label=tr("Добавить демо-данные"), command=self.load_demo
         )
         self.tools_menu = tools_menu
 
         help_menu = tk.Menu(self.root, tearoff=0)
         help_menu.add_command(
-            label="Краткое руководство", accelerator="F1",
+            label=tr("Краткое руководство"), accelerator="F1",
             command=self.show_manual,
         )
         help_menu.add_command(
-            label="Контесты и соревнования…", command=self.show_contests
+            label=tr("Контесты и соревнования…"), command=self.show_contests
         )
         help_menu.add_separator()
         help_menu.add_command(
-            label="Горячие клавиши", command=self.show_hotkeys
+            label=tr("Горячие клавиши"), command=self.show_hotkeys
         )
         help_menu.add_separator()
         help_menu.add_command(
-            label="Проверить обновления…", command=self.check_updates
+            label=tr("Проверить обновления…"), command=self.check_updates
         )
         help_menu.add_command(
-            label="Настройки обновлений…", command=self.show_update_settings
+            label=tr("Настройки обновлений…"), command=self.show_update_settings
         )
         help_menu.add_separator()
-        help_menu.add_command(label="О программе", command=self.show_about)
+        help_menu.add_command(label=tr("О программе"), command=self.show_about)
 
         menus = (
-            ("Файл", file_menu),
-            ("Правка", edit_menu),
-            ("Вид", view_menu),
-            ("Инструменты", tools_menu),
-            ("Справка", help_menu),
+            (tr("Файл"), file_menu),
+            (tr("Правка"), edit_menu),
+            (tr("Вид"), view_menu),
+            (tr("Инструменты"), tools_menu),
+            (tr("Справка"), help_menu),
         )
         self.native_menubar = tk.Menu(self.root)
         for label, menu in menus:
@@ -7353,14 +7385,14 @@ class RadioLogApp:
         toolbar.pack(fill="x")
         self.toolbar = toolbar
         ttk.Button(
-            toolbar, text="Новое QSO", style="Accent.TButton",
+            toolbar, text=tr("Новое QSO"), style="Accent.TButton",
             command=self.add_qso,
         ).pack(side="left")
         ttk.Button(
-            toolbar, text="Изменить", command=self.edit_qso
+            toolbar, text=tr("Изменить"), command=self.edit_qso
         ).pack(side="left", padx=(6, 0))
         ttk.Button(
-            toolbar, text="Удалить", command=self.delete_qso
+            toolbar, text=tr("Удалить"), command=self.delete_qso
         ).pack(side="left", padx=(6, 0))
         toolbar_separator = tk.Frame(
             toolbar, width=1, background=self.palette["border"]
@@ -7368,19 +7400,19 @@ class RadioLogApp:
         toolbar_separator.pack(side="left", fill="y", padx=10)
         self._separators.append(toolbar_separator)
         ttk.Button(
-            toolbar, text="Статистика", command=self.show_stats
+            toolbar, text=tr("Статистика"), command=self.show_stats
         ).pack(side="left")
         ttk.Button(
-            toolbar, text="Карта", command=self.show_map
+            toolbar, text=tr("Карта"), command=self.show_map
         ).pack(side="left", padx=(6, 0))
         ttk.Button(
-            toolbar, text="Прогноз", command=self.show_propagation
+            toolbar, text=tr("Прогноз"), command=self.show_propagation
         ).pack(side="left", padx=(6, 0))
         ttk.Button(
-            toolbar, text="Экспорт ADIF", command=self.export_adif
+            toolbar, text=tr("Экспорт ADIF"), command=self.export_adif
         ).pack(side="left", padx=(6, 0))
         ttk.Button(
-            toolbar, text="Импорт ADIF", command=self.import_adif
+            toolbar, text=tr("Импорт ADIF"), command=self.import_adif
         ).pack(side="left", padx=(6, 0))
         ttk.Button(
             toolbar, text="JTDX", command=self.import_from_jtdx
@@ -7400,10 +7432,10 @@ class RadioLogApp:
         )
         self.profile_combo.bind("<Button-3>", self._profile_context_menu)
         ttk.Button(
-            toolbar, text="Профили…", command=self.show_station_profiles
+            toolbar, text=tr("Профили…"), command=self.show_station_profiles
         ).pack(side="left", padx=(4, 0))
         ttk.Button(
-            toolbar, text="В HamLog", command=self.upload_to_hamlog
+            toolbar, text=tr("В HamLog"), command=self.upload_to_hamlog
         ).pack(side="left", padx=(4, 0))
 
         ttk.Separator(toolbar, orient="vertical").pack(
@@ -7417,7 +7449,7 @@ class RadioLogApp:
         self.paned = paned
 
         form_frame = ttk.Labelframe(
-            paned, text=" Новое QSO ", padding=(8, 6)
+            paned, text=tr(" Новое QSO "), padding=(8, 6)
         )
         paned.add(form_frame, weight=1)
         self.qso_form = QsoForm(form_frame, self)
@@ -7462,7 +7494,7 @@ class RadioLogApp:
         self.clock_date_label.grid(row=1, column=0, sticky="ew", pady=(0, 6))
 
         details_frame = ttk.Labelframe(
-            right_frame, text=" Информация о QSO ", padding=(10, 8)
+            right_frame, text=tr(" Информация о QSO "), padding=(10, 8)
         )
         details_frame.pack(fill="both", expand=True)
 
@@ -7533,7 +7565,7 @@ class RadioLogApp:
         self.canvas_map.bind("<Configure>", self._on_map_resize)
 
         ttk.Button(
-            map_frame, text="Карта", command=self.show_map, width=11,
+            map_frame, text=tr("Карта"), command=self.show_map, width=11,
         ).grid(row=0, column=1, padx=(4, 0))
 
         self._map_height = 160
@@ -7565,19 +7597,19 @@ class RadioLogApp:
         filters = ttk.Frame(parent)
         filters.pack(fill="x", pady=(8, 6))
 
-        ttk.Label(filters, text="Поиск:").pack(side="left")
+        ttk.Label(filters, text=tr("Поиск:")).pack(side="left")
         self.search_entry = ttk.Entry(
             filters, textvariable=self.search_var, width=24
         )
         self.search_entry.pack(side="left", padx=(4, 10))
 
-        ttk.Label(filters, text="Диапазон:").pack(side="left")
+        ttk.Label(filters, text=tr("Диапазон:")).pack(side="left")
         ttk.Combobox(
             filters, textvariable=self.band_var, state="readonly",
             values=[ALL] + BAND_NAMES, width=8,
         ).pack(side="left", padx=(4, 10))
 
-        ttk.Label(filters, text="Мода:").pack(side="left")
+        ttk.Label(filters, text=tr("Мода:")).pack(side="left")
         ttk.Combobox(
             filters, textvariable=self.mode_var, state="readonly",
             values=[ALL] + MODES, width=8,
@@ -7586,24 +7618,24 @@ class RadioLogApp:
         ttk.Label(filters, text="QSL:").pack(side="left")
         ttk.Combobox(
             filters, textvariable=self.qsl_var, state="readonly",
-            values=QSL_FILTERS, width=15,
+            values=[tr(v) for v in QSL_FILTERS], width=15,
         ).pack(side="left", padx=(4, 10))
 
-        ttk.Label(filters, text="с:").pack(side="left")
+        ttk.Label(filters, text=tr("с:")).pack(side="left")
         ttk.Entry(
             filters, textvariable=self.date_from_var, width=11
         ).pack(side="left", padx=(4, 6))
-        ttk.Label(filters, text="по:").pack(side="left")
+        ttk.Label(filters, text=tr("по:")).pack(side="left")
         ttk.Entry(
             filters, textvariable=self.date_to_var, width=11
         ).pack(side="left", padx=(4, 8))
 
         ttk.Button(
-            filters, text="Сбросить", command=self.reset_filters
+            filters, text=tr("Сбросить"), command=self.reset_filters
         ).pack(side="left")
 
         self.filter_hint = ttk.Label(
-            filters, text="даты: ГГГГ-ММ-ДД", style="Hint.TLabel"
+            filters, text=tr("даты: ГГГГ-ММ-ДД"), style="Hint.TLabel"
         )
         self.filter_hint.pack(side="left", padx=(10, 0))
 
@@ -7618,19 +7650,19 @@ class RadioLogApp:
         self.count_label = ttk.Label(bar, text="", style="Hint.TLabel")
         self.count_label.pack(side="left")
         self.phone_label = ttk.Label(
-            bar, text="Телефон: выключен", style="Hint.TLabel"
+            bar, text=tr("Телефон: выключен"), style="Hint.TLabel"
         )
         self.phone_label.pack(side="right", padx=(0, 12))
         self.udp_label = ttk.Label(
-            bar, text="UDP: выключен", style="Hint.TLabel"
+            bar, text=tr("UDP: выключен"), style="Hint.TLabel"
         )
         self.udp_label.pack(side="right", padx=(0, 12))
         self.cluster_label = ttk.Label(
-            bar, text="Кластер: выключен", style="Hint.TLabel"
+            bar, text=tr("Кластер: выключен"), style="Hint.TLabel"
         )
         self.cluster_label.pack(side="right", padx=(0, 12))
         self.rig_label = ttk.Label(
-            bar, text=f"{self._rig_short_name()}: не подключён",
+            bar, text=f"{self._rig_short_name()}{tr(KEYS[688])}",
             style="Hint.TLabel",
         )
         self.rig_label.pack(side="right")
@@ -7797,19 +7829,19 @@ class RadioLogApp:
             try:
                 date_from = parse_date_input(raw_from)
             except ValueError:
-                error = "неверная дата «с»"
+                error = tr("неверная дата «с»")
         if raw_to:
             try:
                 date_to = parse_date_input(raw_to)
             except ValueError:
-                error = "неверная дата «по»"
+                error = tr("неверная дата «по»")
         if date_from and date_to and date_from > date_to:
             date_from, date_to = date_to, date_from
 
         if error:
             self.filter_hint.configure(text=error, style="Error.TLabel")
         else:
-            self.filter_hint.configure(text="даты: ГГГГ-ММ-ДД", style="Hint.TLabel")
+            self.filter_hint.configure(text=tr("даты: ГГГГ-ММ-ДД"), style="Hint.TLabel")
         return (
             self.search_var.get(), band, mode, date_from, date_to, qsl,
             not error,
@@ -7878,7 +7910,7 @@ class RadioLogApp:
         total = self.db.count()
         unique_calls = len({row["callsign"] for row in rows})
         self.count_label.configure(
-            text=f"Показано: {len(rows)} из {total}   ·   позывных в выборке: {unique_calls}"
+            text=f"{tr(KEYS[689])}{len(rows)}{tr(KEYS[690])}{total}{tr(KEYS[691])}{unique_calls}"
         )
 
     def _sort_rows(self, rows: list[dict]) -> list[dict]:
@@ -7934,24 +7966,24 @@ class RadioLogApp:
             if self.db.count() == 0:
                 text.insert(
                     "end",
-                    "Журнал пуст.\n\nЗаполните форму «Новое QSO» справа, чтобы "
+                    tr("Журнал пуст.\n\nЗаполните форму «Новое QSO» справа, чтобы "
                     "добавить первую связь, или загрузите демонстрационные "
-                    "данные:\nИнструменты → Добавить демо-данные.",
+                    "данные:\nИнструменты → Добавить демо-данные."),
                     "muted",
                 )
             else:
                 text.insert(
                     "end",
-                    "Ничего не найдено.\n\nИзмените условия поиска или нажмите "
-                    "«Сбросить».",
+                    tr("Ничего не найдено.\n\nИзмените условия поиска или нажмите "
+                    "«Сбросить»."),
                     "muted",
                 )
         else:
             text.insert(
                 "end",
-                "Выберите QSO в таблице.\n\n"
+                tr("Выберите QSO в таблице.\n\n"
                 "Двойной щелчок — редактировать запись.\n"
-                "Ctrl+N — добавить новую связь.",
+                "Ctrl+N — добавить новую связь."),
                 "muted",
             )
         self._detail_end()
@@ -7970,7 +8002,7 @@ class RadioLogApp:
         freq = format_freq(qso.get("freq"))
         band_line = qso.get("band") or "—"
         if freq:
-            band_line += f" · {freq} МГц"
+            band_line += f" · {freq}{tr(KEYS[692])}"
         if qso.get("mode"):
             band_line += f" · {qso['mode']}"
         text.insert("end", band_line + "\n\n")
@@ -7985,30 +8017,30 @@ class RadioLogApp:
             part for part in (qso.get("rst_sent"), qso.get("rst_recv")) if part
         )
         row("RST", rst)
-        row("Имя", qso.get("name"))
+        row(tr("Имя"), qso.get("name"))
         row("QTH", qso.get("qth"))
-        row("Локатор", qso.get("grid"))
+        row(tr("Локатор"), qso.get("grid"))
         geo = qso_geo(qso, self.settings.my_grid)
         if geo is not None:
             km, azimuth = geo
-            row("Расстояние", format_distance_both(km))
+            row(tr("Расстояние"), format_distance_both(km))
             row(
-                "Азимут",
+                tr("Азимут"),
                 f"{azimuth:.0f}° ({compass_point(azimuth)})",
             )
             if grid_to_latlon(str(qso.get("grid") or "")):
-                text.insert("end", "Прогноз до локатора →\n", "prop_link")
-        row("Страна", qso.get("country"))
-        row("Оператор", qso.get("operator"))
-        row("Награды", qso.get("awards"))
+                text.insert("end", tr("Прогноз до локатора →\n"), "prop_link")
+        row(tr("Страна"), qso.get("country"))
+        row(tr("Оператор"), qso.get("operator"))
+        row(tr("Награды"), qso.get("awards"))
         total = self.db.count_callsign(qso.get("callsign", ""))
         if total:
-            text.insert("end", "Связей с корреспондентом: ", "label")
+            text.insert("end", tr("Связей с корреспондентом: "), "label")
             text.insert("end", f"{total}\n")
 
             recent = self.db.recent_callsign(qso.get("callsign", ""), limit=10)
             if recent:
-                text.insert("end", "Последние связи:\n", "label")
+                text.insert("end", tr("Последние связи:\n"), "label")
                 for item in recent:
                     stamp = item.get("qso_date") or ""
                     parts = stamp.split("-")
@@ -8030,19 +8062,19 @@ class RadioLogApp:
                         line.append(f"RST {rst_item}")
                     text.insert("end", "  " + " · ".join(line))
                     if item.get("id") == qso.get("id"):
-                        text.insert("end", "  ← текущая", "muted")
+                        text.insert("end", tr("  ← текущая"), "muted")
                     text.insert("end", "\n")
                 if total > len(recent):
                     text.insert(
                         "end",
-                        f"  … и ещё {total - len(recent)} "
-                        f"(показаны последние {len(recent)})\n",
+                        f"{tr(KEYS[693])}{total - len(recent)} "
+                        f"{tr(KEYS[694])}{len(recent)})\n",
                         "muted",
                     )
 
         comment = (qso.get("comment") or "").strip()
         if comment:
-            text.insert("end", "\nКомментарий:\n", "label")
+            text.insert("end", tr("\nКомментарий:\n"), "label")
             text.insert("end", comment + "\n")
 
         sent = qso.get("qsl_sent") == "Y"
@@ -8051,11 +8083,11 @@ class RadioLogApp:
         if sent or recv:
             text.insert("end", "\nQSL\n", "label")
             if sent:
-                row("Отправлена", qso.get("qsl_sent_date") or "да")
+                row(tr("Отправлена"), qso.get("qsl_sent_date") or tr("да"))
             if recv:
-                row("Получена", qso.get("qsl_recv_date") or "да")
-            row("Способ", via)
-        text.insert("end", f"\nID записи: {qso.get('id')}", "muted")
+                row(tr("Получена"), qso.get("qsl_recv_date") or tr("да"))
+            row(tr("Способ"), via)
+        text.insert("end", f"{tr(KEYS[695])}{qso.get('id')}", "muted")
         self._detail_end()
 
     def _on_select(self, _event=None) -> None:
@@ -8073,11 +8105,11 @@ class RadioLogApp:
                         pass
         elif len(selected) > 1:
             text = self._detail_begin()
-            text.insert("end", f"Выбрано QSO: {len(selected)}\n\n", "call")
+            text.insert("end", f"{tr(KEYS[696])}{len(selected)}\n\n", "call")
             text.insert(
                 "end",
-                "Для изменения выберите одну запись.\n"
-                "Кнопка «Удалить» удалит все выбранные записи.",
+                tr("Для изменения выберите одну запись.\n"
+                "Кнопка «Удалить» удалит все выбранные записи."),
                 "muted",
             )
             self._detail_end()
@@ -8098,7 +8130,7 @@ class RadioLogApp:
         w, h = self.canvas_map.winfo_width(), self.canvas_map.winfo_height()
         self.canvas_map.create_text(
             w / 2, h / 2, anchor="center",
-            text="Выберите QSO для отображения на карте",
+            text=tr("Выберите QSO для отображения на карте"),
             fill=self.palette["muted"], font=(self.family, 9),
         )
 
@@ -8210,7 +8242,7 @@ class RadioLogApp:
             )
 
         for index, name in enumerate(
-            ("С", "СВ", "В", "ЮВ", "Ю", "ЮЗ", "З", "СЗ")
+            (tr("С"), tr("СВ"), tr("В"), tr("ЮВ"), tr("Ю"), tr("ЮЗ"), tr("З"), tr("СЗ"))
         ):
             angle = math.radians(index * 45)
             x = cx + (radius - 10) * math.sin(angle)
@@ -8234,7 +8266,7 @@ class RadioLogApp:
             )
             self.canvas_map.create_text(
                 cx + 10, cy + 10, anchor="nw",
-                text=my_grid or "Вы", fill=colors["text"],
+                text=my_grid or tr("Вы"), fill=colors["text"],
                 font=(self.family, 7, "bold"),
             )
 
@@ -8267,7 +8299,7 @@ class RadioLogApp:
         # Подпись
         self.canvas_map.create_text(
             6, 7, anchor="nw",
-            text="Карта · " + (my_grid or "—"),
+            text=tr("Карта · ") + (my_grid or "—"),
             fill=colors["muted"], font=(self.family, 7, "bold"),
         )
 
@@ -8361,15 +8393,15 @@ class RadioLogApp:
         ids = self._selected_ids()
         if not ids:
             messagebox.showinfo(
-                "Изменить QSO",
-                "Сначала выберите запись в таблице.",
+                tr("Изменить QSO"),
+                tr("Сначала выберите запись в таблице."),
                 parent=self.root,
             )
             return
         if len(ids) > 1:
             messagebox.showinfo(
-                "Изменить QSO",
-                "Для редактирования выберите только одну запись.",
+                tr("Изменить QSO"),
+                tr("Для редактирования выберите только одну запись."),
                 parent=self.root,
             )
             return
@@ -8389,21 +8421,21 @@ class RadioLogApp:
         ids = self._selected_ids()
         if not ids:
             messagebox.showinfo(
-                "Удалить QSO",
-                "Сначала выберите запись (или несколько) в таблице.",
+                tr("Удалить QSO"),
+                tr("Сначала выберите запись (или несколько) в таблице."),
                 parent=self.root,
             )
             return
         if len(ids) == 1:
             qso = self.rows_by_id.get(ids[0], {})
             question = (
-                f"Удалить связь с {qso.get('callsign', '?')} "
-                f"от {qso.get('qso_date', '?')}?"
+                f"{tr(KEYS[697])}{qso.get('callsign', '?')} "
+                f"{tr(KEYS[698])}{qso.get('qso_date', '?')}?"
             )
         else:
-            question = f"Удалить выбранные связи ({len(ids)} шт.)?"
+            question = f"{tr(KEYS[699])}{len(ids)}{tr(KEYS[700])}"
         if not messagebox.askyesno(
-            "Удаление", question + "\n\nДействие нельзя отменить.",
+            tr("Удаление"), question + tr("\n\nДействие нельзя отменить."),
             parent=self.root, icon="warning",
         ):
             return
@@ -8414,10 +8446,10 @@ class RadioLogApp:
     def import_adif(self) -> None:
         path = filedialog.askopenfilename(
             parent=self.root,
-            title="Импорт ADIF",
+            title=tr("Импорт ADIF"),
             initialdir=str(self.db.path.parent),
             filetypes=[
-                ("ADIF", "*.adi *.adif"), ("Все файлы", "*.*")
+                ("ADIF", "*.adi *.adif"), (tr("Все файлы"), "*.*")
             ],
         )
         if not path:
@@ -8427,15 +8459,15 @@ class RadioLogApp:
             records = parse_adif(read_text_file(path))
         except OSError as exc:
             messagebox.showerror(
-                "Импорт ADIF", f"Не удалось прочитать файл:\n{exc}",
+                tr("Импорт ADIF"), f"{tr(KEYS[701])}{exc}",
                 parent=self.root,
             )
             return
 
         if not records:
             messagebox.showwarning(
-                "Импорт ADIF",
-                "В файле не найдено ни одной записи QSO.",
+                tr("Импорт ADIF"),
+                tr("В файле не найдено ни одной записи QSO."),
                 parent=self.root,
             )
             return
@@ -8466,13 +8498,13 @@ class RadioLogApp:
             self.db.add_many(new_qsos)
         self.refresh()
 
-        lines = [f"Импортировано: {len(new_qsos)}"]
+        lines = [f"{tr(KEYS[702])}{len(new_qsos)}"]
         if duplicates:
-            lines.append(f"Пропущено дубликатов: {duplicates}")
+            lines.append(f"{tr(KEYS[703])}{duplicates}")
         if invalid:
-            lines.append(f"Пропущено некорректных записей: {invalid}")
+            lines.append(f"{tr(KEYS[704])}{invalid}")
         messagebox.showinfo(
-            "Импорт ADIF", "\n".join(lines), parent=self.root
+            tr("Импорт ADIF"), "\n".join(lines), parent=self.root
         )
 
     def import_from_jtdx(self) -> None:
@@ -8481,16 +8513,16 @@ class RadioLogApp:
         if not jtdx_path:
             messagebox.showinfo(
                 "JTDX",
-                "Сначала укажите путь к ADIF файлу JTDX:\n"
-                "Инструменты → Настройки JTDX…",
+                tr("Сначала укажите путь к ADIF файлу JTDX:\n"
+                "Инструменты → Настройки JTDX…"),
                 parent=self.root,
             )
             return
         if not Path(jtdx_path).exists():
             messagebox.showinfo(
                 "JTDX",
-                "Файл не найден:\n" + jtdx_path + "\n\n"
-                "Откройте JTDX и убедитесь, что он работает.",
+                tr("Файл не найден:\n") + jtdx_path + tr("\n\n"
+                "Откройте JTDX и убедитесь, что он работает."),
                 parent=self.root,
             )
             return
@@ -8498,45 +8530,45 @@ class RadioLogApp:
             count = self.db.import_jtdx_adif(jtdx_path, limit=10)
         except Exception as exc:
             messagebox.showerror(
-                "JTDX", f"Ошибка импорта:\n{exc}", parent=self.root
+                "JTDX", f"{tr(KEYS[705])}{exc}", parent=self.root
             )
             return
         self.refresh()
         if count:
             messagebox.showinfo(
                 "JTDX",
-                f"Импортировано QSO: {count}\n"
-                f"Файл: {jtdx_path}",
+                f"{tr(KEYS[706])}{count}\n"
+                f"{tr(KEYS[707])}{jtdx_path}",
                 parent=self.root,
             )
         else:
             messagebox.showinfo(
-                "JTDX", "Новых QSO не найдено.", parent=self.root
+                "JTDX", tr("Новых QSO не найдено."), parent=self.root
             )
 
     def _build_jtdx_menu(self) -> None:
         self.settings.jtdx_menu = menubar.add_cascade(
-            text="Инструменты"
+            text=tr("Инструменты")
         )
         self.settings.jtdx_menu.add_command(
-            label="Настройки JTDX…",
+            label=tr("Настройки JTDX…"),
             command=lambda: JTDXSettingsDialog(self.root, self.settings),
         )
         self.settings.jtdx_menu.add_separator()
         self.settings.jtdx_menu.add_command(
-            label="Подключить / отключить CAT-трансивер",
+            label=tr("Подключить / отключить CAT-трансивер"),
             command=self.toggle_rig,
         )
         self.settings.jtdx_menu.add_command(
-            label="Моя станция…",
+            label=tr("Моя станция…"),
             command=self.show_station_settings,
         )
         self.settings.jtdx_menu.add_command(
-            label="Настройки трансивера (CAT)…",
+            label=tr("Настройки трансивера (CAT)…"),
             command=lambda: G90SettingsDialog(self.root, self.settings),
         )
         self.settings.jtdx_menu.add_command(
-            label="Настройки поиска позывных…",
+            label=tr("Настройки поиска позывных…"),
             command=lambda: LookupSettingsDialog(self.root, self.settings),
         )
 
@@ -8544,18 +8576,18 @@ class RadioLogApp:
         rows = self.db.query()
         if not rows:
             messagebox.showinfo(
-                "Экспорт ADIF", "Журнал пуст — экспортировать нечего.",
+                tr("Экспорт ADIF"), tr("Журнал пуст — экспортировать нечего."),
                 parent=self.root,
             )
             return
         path = filedialog.asksaveasfilename(
             parent=self.root,
-            title="Экспорт в ADIF",
+            title=tr("Экспорт в ADIF"),
             initialdir=str(self.db.path.parent),
             initialfile=f"ud6auo_{date.today().isoformat()}.adi",
             defaultextension=".adi",
             filetypes=[
-                ("ADIF", "*.adi"), ("ADIF", "*.adif"), ("Все файлы", "*.*")
+                ("ADIF", "*.adi"), ("ADIF", "*.adif"), (tr("Все файлы"), "*.*")
             ],
         )
         if not path:
@@ -8566,13 +8598,13 @@ class RadioLogApp:
             )
         except OSError as exc:
             messagebox.showerror(
-                "Экспорт ADIF", f"Не удалось сохранить файл:\n{exc}",
+                tr("Экспорт ADIF"), f"{tr(KEYS[708])}{exc}",
                 parent=self.root,
             )
             return
         messagebox.showinfo(
-            "Экспорт ADIF",
-            f"Сохранено записей: {len(rows)}\n\n{path}",
+            tr("Экспорт ADIF"),
+            f"{tr(KEYS[709])}{len(rows)}\n\n{path}",
             parent=self.root,
         )
 
@@ -8580,18 +8612,18 @@ class RadioLogApp:
         rows = self.rows
         if not rows:
             messagebox.showinfo(
-                "Экспорт CSV",
-                "В текущей выборке нет записей — экспортировать нечего.",
+                tr("Экспорт CSV"),
+                tr("В текущей выборке нет записей — экспортировать нечего."),
                 parent=self.root,
             )
             return
         path = filedialog.asksaveasfilename(
             parent=self.root,
-            title="Экспорт в CSV",
+            title=tr("Экспорт в CSV"),
             initialdir=str(self.db.path.parent),
             initialfile=f"ud6auo_{date.today().isoformat()}.csv",
             defaultextension=".csv",
-            filetypes=[("CSV", "*.csv"), ("Все файлы", "*.*")],
+            filetypes=[("CSV", "*.csv"), (tr("Все файлы"), "*.*")],
         )
         if not path:
             return
@@ -8599,12 +8631,12 @@ class RadioLogApp:
             with open(path, "w", encoding="utf-8-sig", newline="") as handle:
                 writer = csv.writer(handle, delimiter=";")
                 writer.writerow([
-                    "Дата", "Время UTC", "Позывной",
-                    "Диапазон", "Частота, МГц", "Мода", "RST передан",
-                    "RST принят", "Имя", "QTH", "Локатор", "Страна",
-                    "Оператор", "Комментарий",
-                    "QSL отправлена", "Дата отправки", "QSL получена",
-                    "Дата получения", "Способ QSL", "Награды",
+                    tr("Дата"), tr("Время UTC"), tr("Позывной"),
+                    tr("Диапазон"), tr("Частота, МГц"), tr("Мода"), tr("RST передан"),
+                    tr("RST принят"), tr("Имя"), "QTH", tr("Локатор"), tr("Страна"),
+                    tr("Оператор"), tr("Комментарий"),
+                    tr("QSL отправлена"), tr("Дата отправки"), tr("QSL получена"),
+                    tr("Дата получения"), tr("Способ QSL"), tr("Награды"),
                 ])
                 for qso in rows:
                     writer.writerow([
@@ -8616,22 +8648,22 @@ class RadioLogApp:
                         qso.get("qth", ""), qso.get("grid", ""),
                         qso.get("country", ""),
                         qso.get("operator", ""), qso.get("comment", ""),
-                        "да" if qso.get("qsl_sent") == "Y" else "",
+                        tr("да") if qso.get("qsl_sent") == "Y" else "",
                         qso.get("qsl_sent_date", ""),
-                        "да" if qso.get("qsl_recv") == "Y" else "",
+                        tr("да") if qso.get("qsl_recv") == "Y" else "",
                         qso.get("qsl_recv_date", ""),
                         qso.get("qsl_via", ""),
                         qso.get("awards", ""),
                     ])
         except OSError as exc:
             messagebox.showerror(
-                "Экспорт CSV", f"Не удалось сохранить файл:\n{exc}",
+                tr("Экспорт CSV"), f"{tr(KEYS[708])}{exc}",
                 parent=self.root,
             )
             return
         messagebox.showinfo(
-            "Экспорт CSV",
-            f"Сохранено записей: {len(rows)}\n\n{path}",
+            tr("Экспорт CSV"),
+            f"{tr(KEYS[709])}{len(rows)}\n\n{path}",
             parent=self.root,
         )
 
@@ -8643,24 +8675,24 @@ class RadioLogApp:
         except Exception as exc:  # noqa: BLE001 - копия не должна ломать работу
             if not silent:
                 messagebox.showerror(
-                    "Резервная копия",
-                    f"Не удалось создать копию базы:\n{exc}",
+                    tr("Резервная копия"),
+                    f"{tr(KEYS[710])}{exc}",
                     parent=self.root,
                 )
             return None
         if target is None:
             if not silent:
                 messagebox.showinfo(
-                    "Резервная копия",
-                    "В журнале пока нет связей — копировать нечего.",
+                    tr("Резервная копия"),
+                    tr("В журнале пока нет связей — копировать нечего."),
                     parent=self.root,
                 )
             return None
         if not silent:
             messagebox.showinfo(
-                "Резервная копия",
-                f"Копия сохранена:\n{target}\n\n"
-                f"Хранятся последние {BACKUP_KEEP} копий.",
+                tr("Резервная копия"),
+                f"{tr(KEYS[711])}{target}\n\n"
+                f"{tr(KEYS[712])}{BACKUP_KEEP}{tr(KEYS[713])}",
                 parent=self.root,
             )
         return target
@@ -8668,15 +8700,15 @@ class RadioLogApp:
     def load_demo(self) -> None:
         if self.db.count() > 0:
             messagebox.showinfo(
-                "Демо-данные",
-                "Демонстрационные данные можно добавить только в пустой журнал.\n"
-                "Создайте новый файл базы (параметр --db) или очистите текущий.",
+                tr("Демо-данные"),
+                tr("Демонстрационные данные можно добавить только в пустой журнал.\n"
+                "Создайте новый файл базы (параметр --db) или очистите текущий."),
                 parent=self.root,
             )
             return
         if not messagebox.askyesno(
-            "Демо-данные",
-            f"Добавить {len(DEMO_QSOS)} демонстрационных QSO?",
+            tr("Демо-данные"),
+            f"{tr(KEYS[714])}{len(DEMO_QSOS)}{tr(KEYS[715])}",
             parent=self.root,
         ):
             return
@@ -8738,9 +8770,9 @@ class RadioLogApp:
         report = folder / "propagation_report.html"
         if not report.exists():
             messagebox.showerror(
-                "Прогноз прохождения",
-                f"Не найден файл прогноза:\n{report}\n\n"
-                "Папка propagation должна лежать рядом с radio_log.py.",
+                tr("Прогноз прохождения"),
+                f"{tr(KEYS[716])}{report}\n\n"
+                + tr("Папка propagation должна лежать рядом с radio_log.py."),
                 parent=self.root,
             )
             return
@@ -8763,7 +8795,7 @@ class RadioLogApp:
                 out.write_text(html, encoding="utf-8")
                 target_report = out
         except Exception as exc:  # noqa: BLE001 - прогноз откроется без сводки
-            print(f"Не удалось встроить сводку журнала в прогноз: {exc}")
+            print(f"{tr(KEYS[717])}{exc}")
 
         locator = (self.settings.my_grid or "").strip().upper()
         fragment = []
@@ -8778,8 +8810,8 @@ class RadioLogApp:
             webbrowser.open(url)
         except Exception as exc:
             messagebox.showerror(
-                "Прогноз прохождения",
-                f"Не удалось открыть браузер:\n{exc}",
+                tr("Прогноз прохождения"),
+                f"{tr(KEYS[718])}{exc}",
                 parent=self.root,
             )
 
@@ -8836,23 +8868,23 @@ class RadioLogApp:
         self.qso_form.apply_profile()
         self._on_select()
         self._restart_cluster_for_profile()
-        self._set_status(f"Профиль станции: {name}")
+        self._set_status(f"{tr(KEYS[719])}{name}")
 
     def _profile_context_menu(self, event) -> None:
         """Контекстное меню списка профилей на панели инструментов."""
         name = self.profile_var.get().strip()
         menu = tk.Menu(self.root, tearoff=0)
         menu.add_command(
-            label="Добавить из текущего", command=self._add_current_profile
+            label=tr("Добавить из текущего"), command=self._add_current_profile
         )
         menu.add_command(
-            label=f"Удалить профиль «{name}»…" if name else "Удалить профиль…",
+            label=f"{tr(KEYS[720])}{name}»…" if name else tr("Удалить профиль…"),
             command=self._delete_selected_profile,
             state="normal" if name else "disabled",
         )
         menu.add_separator()
         menu.add_command(
-            label="Управление профилями…", command=self.show_station_profiles
+            label=tr("Управление профилями…"), command=self.show_station_profiles
         )
         try:
             menu.tk_popup(event.x_root, event.y_root)
@@ -8863,7 +8895,7 @@ class RadioLogApp:
         snapshot = profile_from_settings(self.settings)
         if not snapshot["my_callsign"].strip():
             messagebox.showinfo(
-                "Профили", "Сначала укажите позывной в «Моя станция».",
+                tr("Профили"), tr("Сначала укажите позывной в «Моя станция»."),
                 parent=self.root,
             )
             return
@@ -8884,7 +8916,7 @@ class RadioLogApp:
         if not name:
             return
         if not messagebox.askyesno(
-            "Профили", f"Удалить профиль {name}?", parent=self.root
+            tr("Профили"), f"{tr(KEYS[721])}{name}?", parent=self.root
         ):
             return
         profiles = load_profiles(self.settings)
@@ -8915,8 +8947,8 @@ class RadioLogApp:
         if not (self.settings.hamlog_api_key or "").strip():
             messagebox.showinfo(
                 "HamLog.online",
-                "Сначала укажите API-ключ в «Настройки поиска позывных».\n"
-                "Ключ выдаётся на hamlog.online/account/agent.php",
+                tr("Сначала укажите API-ключ в «Настройки поиска позывных».\n"
+                "Ключ выдаётся на hamlog.online/account/agent.php"),
             )
             self.show_lookup_settings()
             return
@@ -8927,14 +8959,14 @@ class RadioLogApp:
         )
         rows = [row for row in rows if row]
         if not rows:
-            messagebox.showinfo("HamLog.online", "Нет QSO для отправки.")
+            messagebox.showinfo("HamLog.online", tr("Нет QSO для отправки."))
             return
         if not messagebox.askyesno(
             "HamLog.online",
-            f"Отправить {len(rows)} QSO в HamLog.online?",
+            f"{tr(KEYS[722])}{len(rows)}{tr(KEYS[723])}",
         ):
             return
-        self._set_status("Отправка в HamLog.online…")
+        self._set_status(tr("Отправка в HamLog.online…"))
 
         def _done(sent: int, skipped: int, error: str | None) -> None:
             if error:
@@ -8942,9 +8974,9 @@ class RadioLogApp:
             else:
                 messagebox.showinfo(
                     "HamLog.online",
-                    f"Принято: {sent}\nПропущено (нет полей): {skipped}",
+                    f"{tr(KEYS[724])}{sent}{tr(KEYS[725])}{skipped}",
                 )
-            self._set_status("Готово")
+            self._set_status(tr("Готово"))
 
         def _work() -> None:
             try:
@@ -8993,7 +9025,7 @@ class RadioLogApp:
         if self.rig.connected:
             self.rig.disconnect()
             self._rig_autofill_key = None
-            self._set_rig_status("CAT: не подключён")
+            self._set_rig_status(tr("CAT: не подключён"))
             self._update_rig_menu()
             return
         self._rig_connect_async()
@@ -9002,7 +9034,7 @@ class RadioLogApp:
         if self._rig_connecting or self.rig.connected:
             return
         self._rig_connecting = True
-        self._set_rig_status("CAT: подключение…")
+        self._set_rig_status(tr("CAT: подключение…"))
         port = self._rig_port().strip()
         baud = self._rig_baud()
         threading.Thread(
@@ -9013,16 +9045,16 @@ class RadioLogApp:
         try:
             if serial is None:
                 raise G90Error(
-                    "для связи с трансивером установите pyserial:\n"
-                    "  pip install pyserial"
+                    tr("для связи с трансивером установите pyserial:\n"
+                    "  pip install pyserial")
                 )
             profile = rig_profile(self.settings.rig_model)
             if not port:
                 port = detect_rig_port(profile, baud)
                 if not port:
                     raise G90Error(
-                        "трансивер не найден. Укажите COM-порт "
-                        "в настройках трансивера."
+                        tr("трансивер не найден. Укажите COM-порт "
+                        "в настройках трансивера.")
                     )
             state = self.rig.connect(port, profile, baud)
             baud = self.rig.baud or baud
@@ -9116,8 +9148,8 @@ class RadioLogApp:
             self.tools_menu.entryconfigure(
                 self.udp_menu_index,
                 label=(
-                    "WSJT-X / JTDX UDP: выключить" if self.udp.active
-                    else "WSJT-X / JTDX UDP: включить"
+                    tr("WSJT-X / JTDX UDP: выключить") if self.udp.active
+                    else tr("WSJT-X / JTDX UDP: включить")
                 ),
             )
         except (tk.TclError, AttributeError):
@@ -9136,18 +9168,18 @@ class RadioLogApp:
         self.udp.start()
         if not self.udp.active:
             self._set_udp_status(
-                "UDP: " + (self.udp.error or "не удалось открыть порт"),
+                "UDP: " + (self.udp.error or tr("не удалось открыть порт")),
                 error=True,
             )
             return
         self._udp_autofill_key = None
-        self._set_udp_status(f"UDP: {host}:{port} · приём")
+        self._set_udp_status(f"UDP: {host}:{port}{tr(KEYS[726])}")
         self._update_udp_menu()
         if self._udp_job is None:
             self._udp_job = self.root.after(250, self._udp_tick)
 
     def stop_udp(
-        self, status: str = "UDP: выключен", error: bool = False
+        self, status: str = tr("UDP: выключен"), error: bool = False
     ) -> None:
         job = self._udp_job
         if job is not None:
@@ -9183,7 +9215,7 @@ class RadioLogApp:
         if self.settings.udp_enabled:
             self.start_udp()
         else:
-            self._set_udp_status("UDP: выключен")
+            self._set_udp_status(tr("UDP: выключен"))
 
     # -- приём полевых QSO с телефона по Wi-Fi ------------------------------
     def _set_phone_status(self, text: str, error: bool = False) -> None:
@@ -9200,9 +9232,9 @@ class RadioLogApp:
             self.tools_menu.entryconfigure(
                 self.phone_menu_index,
                 label=(
-                    "Приём QSO с телефона: выключить"
+                    tr("Приём QSO с телефона: выключить")
                     if self.phone_server.active
-                    else "Приём QSO с телефона: включить"
+                    else tr("Приём QSO с телефона: включить")
                 ),
             )
         except (tk.TclError, AttributeError):
@@ -9229,18 +9261,18 @@ class RadioLogApp:
         self.phone_server.start(host, port)
         if not self.phone_server.active:
             self._set_phone_status(
-                "Телефон: " + (
-                    self.phone_server.error or "не удалось открыть порт"
+                tr("Телефон: ") + (
+                    self.phone_server.error or tr("не удалось открыть порт")
                 ),
                 error=True,
             )
             return
-        self._set_phone_status(f"Телефон: {host}:{port} · ждёт")
+        self._set_phone_status(f"{tr(KEYS[524])}{host}:{port}{tr(KEYS[727])}")
         self._update_phone_menu()
 
     def stop_phone_sync(self) -> None:
         self.phone_server.close()
-        self._set_phone_status("Телефон: выключен")
+        self._set_phone_status(tr("Телефон: выключен"))
         self._update_phone_menu()
 
     def toggle_phone_sync(self) -> None:
@@ -9265,7 +9297,7 @@ class RadioLogApp:
         if self.settings.phone_sync_enabled:
             self.start_phone_sync()
         else:
-            self._set_phone_status("Телефон: выключен")
+            self._set_phone_status(tr("Телефон: выключен"))
 
     # -- DX-кластер (telnet-споты) ------------------------------------------
     def _set_status(self, text: str, error: bool = False) -> None:
@@ -9289,8 +9321,8 @@ class RadioLogApp:
             self.tools_menu.entryconfigure(
                 self.cluster_menu_index,
                 label=(
-                    "DX-кластер: выключить" if self.cluster.active
-                    else "DX-кластер: включить"
+                    tr("DX-кластер: выключить") if self.cluster.active
+                    else tr("DX-кластер: включить")
                 ),
             )
         except (tk.TclError, AttributeError):
@@ -9320,7 +9352,7 @@ class RadioLogApp:
         login = self._cluster_login_callsign()
         if not login:
             self._set_cluster_status(
-                "Кластер: укажите свой позывной", error=True
+                tr("Кластер: укажите свой позывной"), error=True
             )
             if interactive:
                 dialog = ClusterLoginDialog(self.root, self.settings)
@@ -9361,7 +9393,7 @@ class RadioLogApp:
 
     def stop_cluster(self) -> None:
         self.cluster.close()
-        self._set_cluster_status("Кластер: выключен")
+        self._set_cluster_status(tr("Кластер: выключен"))
         self._update_cluster_menu()
 
     def toggle_cluster(self) -> None:
@@ -9386,7 +9418,7 @@ class RadioLogApp:
         if self.settings.cluster_enabled:
             self.start_cluster(interactive=True)
         else:
-            self._set_cluster_status("Кластер: выключен")
+            self._set_cluster_status(tr("Кластер: выключен"))
 
     def show_cluster(self) -> None:
         """Показывает панель спотов DX-кластера (Ctrl+K), подключается если нужно."""
@@ -9416,7 +9448,7 @@ class RadioLogApp:
         except Exception as exc:  # noqa: BLE001 - показываем пользователю
             messagebox.showwarning(
                 "QSY",
-                f"Не удалось перестроить трансивер:\n{exc}",
+                f"{tr(KEYS[728])}{exc}",
                 parent=self.root,
             )
             return False
@@ -9444,11 +9476,11 @@ class RadioLogApp:
                 added += 1
         finally:
             temp_db.close()
-        summary = f"Телефон: +{added} QSO"
+        summary = f"{tr(KEYS[729])}{added} QSO"
         if duplicates:
-            summary += f" · дубликатов {duplicates}"
+            summary += f"{tr(KEYS[730])}{duplicates}"
         if errors:
-            summary += f" · ошибок {errors}"
+            summary += f"{tr(KEYS[731])}{errors}"
         # Из потока сервера нельзя трогать Tk — обновление забирает _tick.
         self._phone_queue.put(("processed", summary, added))
         return added, duplicates, errors
@@ -9530,7 +9562,7 @@ class RadioLogApp:
     def _save_udp_qso(self, record: dict[str, str]) -> None:
         """Добавляет QSO, залогированный в WSJT-X/JTDX, без дубликатов."""
         if not self.settings.udp_autosave:
-            self._set_udp_status("UDP: Log QSO (без автосохранения)")
+            self._set_udp_status(tr("UDP: Log QSO (без автосохранения)"))
             return
         data = dict(record)
         stamp = now_utc()
@@ -9546,14 +9578,14 @@ class RadioLogApp:
 
         if self.db.is_duplicate(qso):
             self._set_udp_status(
-                f"UDP: {qso['callsign']} · дубликат, пропущен"
+                f"UDP: {qso['callsign']}{tr(KEYS[732])}"
             )
             return
 
         saved_id = self.db.add(qso)
         self.refresh([saved_id])
         self.after_qso_saved()
-        self._set_udp_status(f"UDP: {qso['callsign']} · сохранено")
+        self._set_udp_status(f"UDP: {qso['callsign']}{tr(KEYS[733])}")
         form = getattr(self, "qso_form", None)
         if (
             form is not None
@@ -9564,13 +9596,13 @@ class RadioLogApp:
     def _rig_text(self, state: RigState | None) -> str:
         rig_name = self._rig_short_name()
         if state is None or not state.frequency:
-            return f"{rig_name}: нет данных"
+            return f"{rig_name}{tr(KEYS[734])}"
         text = (
             f"{rig_name} {self.rig.port} · "
-            f"{format_freq(state.freq_mhz)} МГц · {state.mode}"
+            f"{format_freq(state.freq_mhz)}{tr(KEYS[680])}{state.mode}"
         )
         if state.s_meter is not None:
-            text += f" · S-метр {state.s_meter}"
+            text += f"{tr(KEYS[681])}{state.s_meter}"
         return text
 
     def _rig_name(self) -> str:
@@ -9598,8 +9630,8 @@ class RadioLogApp:
             self.tools_menu.entryconfigure(
                 self.rig_menu_index,
                 label=(
-                    f"Отключить {rig_name}" if self.rig.connected
-                    else f"Подключить {rig_name}"
+                    f"{tr(KEYS[735])}{rig_name}" if self.rig.connected
+                    else f"{tr(KEYS[736])}{rig_name}"
                 ),
             )
         except (tk.TclError, AttributeError):
@@ -9614,17 +9646,17 @@ class RadioLogApp:
         old_port = self._rig_port()
         self.settings = dialog.settings
         # Имя трансивера в интерфейсе могло измениться
-        self.rig_label.configure(text=f"{self._rig_short_name()}: не подключён")
+        self.rig_label.configure(text=f"{self._rig_short_name()}{tr(KEYS[688])}")
         if hasattr(self.qso_form, "rig_button"):
             self.qso_form.rig_button.configure(
-                text=f"Из {self._rig_short_name()}"
+                text=f"{tr(KEYS[677])}{self._rig_short_name()}"
             )
         if self.rig.connected and (
             old_model != self.settings.rig_model
             or old_port != self._rig_port()
         ):
             self.rig.disconnect()
-            self._set_rig_status(f"{self._rig_short_name()}: не подключён")
+            self._set_rig_status(f"{self._rig_short_name()}{tr(KEYS[688])}")
         self._update_rig_menu()
 
     def show_update_settings(self) -> None:
@@ -9639,8 +9671,8 @@ class RadioLogApp:
         if self._update_checking:
             if manual:
                 messagebox.showinfo(
-                    "Обновления",
-                    "Проверка обновлений уже выполняется.",
+                    tr("Обновления"),
+                    tr("Проверка обновлений уже выполняется."),
                     parent=self.root,
                 )
             return
@@ -9659,7 +9691,7 @@ class RadioLogApp:
         except ValueError as exc:
             if manual:
                 messagebox.showerror(
-                    "Обновления", str(exc), parent=self.root
+                    tr("Обновления"), str(exc), parent=self.root
                 )
             return
 
@@ -9702,8 +9734,8 @@ class RadioLogApp:
         if kind == "error":
             if manual:
                 messagebox.showerror(
-                    "Обновления",
-                    "Не удалось проверить обновления:\n\n"
+                    tr("Обновления"),
+                    tr("Не удалось проверить обновления:\n\n") +
                     f"{payload}",
                     parent=self.root,
                 )
@@ -9712,20 +9744,20 @@ class RadioLogApp:
         info: UpdateInfo = payload
         if not update_is_available(info):
             if manual:
-                notes = info.notes or "Описание изменений не указано."
+                notes = info.notes or tr("Описание изменений не указано.")
                 messagebox.showinfo(
-                    "Обновления",
-                    f"У вас последняя версия: {APP_VERSION}.\n\n{notes}",
+                    tr("Обновления"),
+                    f"{tr(KEYS[737])}{APP_VERSION}.\n\n{notes}",
                     parent=self.root,
                 )
             return
 
-        version = info.version or "новая"
-        notes = info.notes or "Описание изменений не указано."
+        version = info.version or tr("новая")
+        notes = info.notes or tr("Описание изменений не указано.")
         if not messagebox.askyesno(
-            "Обновление журнала",
-            f"Доступна версия {version}.\n\n{notes}\n\n"
-            "Скачать обновление?",
+            tr("Обновление журнала"),
+            f"{tr(KEYS[738])}{version}.\n\n{notes}\n\n"
+            + tr("Скачать обновление?"),
             parent=self.root,
         ):
             return
@@ -9733,8 +9765,8 @@ class RadioLogApp:
         if not info.download_url:
             if manual:
                 messagebox.showerror(
-                    "Обновления",
-                    "Сервер не вернул ссылку на файл обновления.",
+                    tr("Обновления"),
+                    tr("Сервер не вернул ссылку на файл обновления."),
                     parent=self.root,
                 )
             return
@@ -9742,8 +9774,8 @@ class RadioLogApp:
             webbrowser.open(info.download_url)
         except Exception as exc:  # noqa: BLE001 - браузер может быть недоступен
             messagebox.showerror(
-                "Обновления",
-                f"Не удалось открыть ссылку на скачивание:\n{exc}",
+                tr("Обновления"),
+                f"{tr(KEYS[739])}{exc}",
                 parent=self.root,
             )
 
@@ -9775,8 +9807,8 @@ class RadioLogApp:
 
     def show_hotkeys(self) -> None:
         messagebox.showinfo(
-            "Горячие клавиши",
-            "Ctrl+N — новое QSO\n"
+            tr("Горячие клавиши"),
+            tr("Ctrl+N — новое QSO\n"
             "Ctrl+E — изменить выбранное QSO\n"
             "Delete — удалить выбранные QSO\n"
             "Ctrl+F — перейти к поиску\n"
@@ -9788,18 +9820,18 @@ class RadioLogApp:
             "Ctrl+Shift+E — экспорт ADIF\n"
             "Ctrl+Shift+C — экспорт CSV\n"
             "Ctrl+D — следующая тема\n"
-            "F1 — краткое руководство",
+            "F1 — краткое руководство"),
             parent=self.root,
         )
 
     def show_about(self) -> None:
         messagebox.showinfo(
-            "О программе",
-            f"{APP_NAME}\nВерсия {APP_VERSION}\n\n"
-            "Простой журнал радиолюбительских связей.\n"
-            "Python + Tkinter + SQLite.\n\n"
-            "Импорт и экспорт ADIF совместимы с распространёнными\n"
-            "логгерами (WSJT-X, Log4OM, N1MM и др.).",
+            tr("О программе"),
+            f"{tr(APP_NAME)}{tr(KEYS[740])}{APP_VERSION}\n\n"
+            + tr("Простой журнал радиолюбительских связей.\n"
+                 "Python + Tkinter + SQLite.\n\n"
+                 "Импорт и экспорт ADIF совместимы с распространёнными\n"
+                 "логгерами (WSJT-X, Log4OM, N1MM и др.)."),
             parent=self.root,
         )
 
@@ -9894,7 +9926,7 @@ class QsoDialog(tk.Toplevel):
         self._lookup_queue: queue.Queue | None = None
         self._lookup_job: str | None = None
 
-        self.title("Изменить QSO" if qso else "Новое QSO")
+        self.title(tr("Изменить QSO") if qso else tr("Новое QSO"))
         self.resizable(False, False)
         self.transient(master)
         self._build(qso)
@@ -9977,7 +10009,7 @@ class QsoDialog(tk.Toplevel):
             )
             return widget
 
-        ttk.Label(container, text="Позывной *").grid(
+        ttk.Label(container, text=tr("Позывной *")).grid(
             row=0, column=0, sticky="e", padx=(0, 6), pady=4
         )
         callsign_var = tk.StringVar(value=defaults.get("callsign", ""))
@@ -9994,39 +10026,39 @@ class QsoDialog(tk.Toplevel):
             "<Return>", lambda _event: self._save()
         )
         self.lookup_button = ttk.Button(
-            callsign_frame, text="Найти", width=7,
+            callsign_frame, text=tr("Найти"), width=7,
             command=self.lookup_callsign,
         )
         self.lookup_button.pack(side="left", padx=(6, 0))
 
-        add_field(0, 1, "Дата (UTC) *", "qso_date", width=14)
-        add_field(1, 0, "Время (UTC)", "time_on", width=10)
+        add_field(0, 1, tr("Дата (UTC) *"), "qso_date", width=14)
+        add_field(1, 0, tr("Время (UTC)"), "time_on", width=10)
         band_widget = add_field(
-            2, 0, "Диапазон *", "band", values=band_values, width=10
+            2, 0, tr("Диапазон *"), "band", values=band_values, width=10
         )
         band_widget.bind("<<ComboboxSelected>>", self._on_band_change)
-        add_field(2, 1, "Частота, МГц", "freq", width=14)
+        add_field(2, 1, tr("Частота, МГц"), "freq", width=14)
         mode_values = list(MODES)
         if defaults["mode"] and defaults["mode"] not in mode_values:
             mode_values.insert(0, defaults["mode"])
-        add_field(3, 0, "Мода *", "mode", values=mode_values, width=10)
+        add_field(3, 0, tr("Мода *"), "mode", values=mode_values, width=10)
         self.rig_button = ttk.Button(
             container,
-            text=f"Из {rig_short_name(getattr(self.rig, 'profile', None))}",
+            text=f"{tr(KEYS[677])}{rig_short_name(getattr(self.rig, 'profile', None))}",
             width=10,
             command=self.fill_from_rig,
         )
         self.rig_button.grid(row=3, column=4, sticky="w", pady=4)
-        add_field(4, 0, "RST передан", "rst_sent", width=10)
-        add_field(4, 1, "RST принят", "rst_recv", width=10)
-        add_field(5, 0, "Имя", "name")
+        add_field(4, 0, tr("RST передан"), "rst_sent", width=10)
+        add_field(4, 1, tr("RST принят"), "rst_recv", width=10)
+        add_field(5, 0, tr("Имя"), "name")
         add_field(5, 1, "QTH", "qth")
-        add_field(6, 0, "QTH-локатор", "grid", width=14)
-        add_field(6, 1, "Страна", "country")
-        add_field(7, 0, "Оператор", "operator")
-        add_field(7, 1, "Награды", "awards", width=20)
+        add_field(6, 0, tr("QTH-локатор"), "grid", width=14)
+        add_field(6, 1, tr("Страна"), "country")
+        add_field(7, 0, tr("Оператор"), "operator")
+        add_field(7, 1, tr("Награды"), "awards", width=20)
 
-        ttk.Label(container, text="Комментарий").grid(
+        ttk.Label(container, text=tr("Комментарий")).grid(
             row=9, column=0, sticky="ne", padx=(0, 6), pady=(8, 4)
         )
         self.comment_text = tk.Text(
@@ -10057,14 +10089,17 @@ class QsoDialog(tk.Toplevel):
             "qsl_sent", "qsl_sent_date", "qsl_recv", "qsl_recv_date",
             "qsl_via",
         ):
-            self.vars[name] = tk.StringVar(value=defaults.get(name, ""))
+            value = defaults.get(name, "")
+            if name == "qsl_via":
+                value = tr(value)
+            self.vars[name] = tk.StringVar(value=value)
 
         ttk.Checkbutton(
-            qsl_frame, text="Отправлена",
+            qsl_frame, text=tr("Отправлена"),
             variable=self.vars["qsl_sent"], onvalue="Y", offvalue="",
             command=self._on_qsl_sent_toggle,
         ).grid(row=0, column=0, sticky="w", padx=(0, 8))
-        ttk.Label(qsl_frame, text="дата:").grid(
+        ttk.Label(qsl_frame, text=tr("дата:")).grid(
             row=0, column=1, sticky="e", padx=(0, 4)
         )
         ttk.Entry(
@@ -10072,29 +10107,29 @@ class QsoDialog(tk.Toplevel):
         ).grid(row=0, column=2, sticky="w", padx=(0, 16))
 
         ttk.Checkbutton(
-            qsl_frame, text="Получена",
+            qsl_frame, text=tr("Получена"),
             variable=self.vars["qsl_recv"], onvalue="Y", offvalue="",
             command=self._on_qsl_recv_toggle,
         ).grid(row=0, column=3, sticky="w", padx=(0, 8))
-        ttk.Label(qsl_frame, text="дата:").grid(
+        ttk.Label(qsl_frame, text=tr("дата:")).grid(
             row=0, column=4, sticky="e", padx=(0, 4)
         )
         ttk.Entry(
             qsl_frame, textvariable=self.vars["qsl_recv_date"], width=12
         ).grid(row=0, column=5, sticky="w")
 
-        ttk.Label(qsl_frame, text="Способ:").grid(
+        ttk.Label(qsl_frame, text=tr("Способ:")).grid(
             row=1, column=0, sticky="e", pady=(6, 0)
         )
         ttk.Combobox(
             qsl_frame, textvariable=self.vars["qsl_via"],
-            values=[""] + QSL_VIA, state="readonly", width=12,
+            values=[""] + [tr(v) for v in QSL_VIA], state="readonly", width=12,
         ).grid(
             row=1, column=1, columnspan=2, sticky="w", pady=(6, 0)
         )
         ttk.Label(
             qsl_frame,
-            text="Дата подставляется автоматически, её можно изменить.",
+            text=tr("Дата подставляется автоматически, её можно изменить."),
             style="Hint.TLabel",
         ).grid(
             row=2, column=0, columnspan=6, sticky="w", pady=(6, 0)
@@ -10103,17 +10138,17 @@ class QsoDialog(tk.Toplevel):
         buttons = ttk.Frame(container)
         buttons.grid(row=12, column=0, columnspan=5, sticky="e")
         ttk.Button(
-            buttons, text="Отмена", command=self.destroy
+            buttons, text=tr("Отмена"), command=self.destroy
         ).pack(side="right")
         ttk.Button(
-            buttons, text="Сохранить", style="Accent.TButton",
+            buttons, text=tr("Сохранить"), style="Accent.TButton",
             command=self._save,
         ).pack(side="right", padx=(0, 8))
 
         footer = ttk.Frame(container)
         footer.grid(row=13, column=0, columnspan=5, sticky="we", pady=(8, 0))
         ttk.Label(
-            footer, text="* — обязательные поля",
+            footer, text=tr("* — обязательные поля"),
             style="Hint.TLabel",
         ).pack(side="left")
         self.lookup_status = ttk.Label(
@@ -10142,9 +10177,9 @@ class QsoDialog(tk.Toplevel):
         if rig is None or not rig.connected:
             messagebox.showinfo(
                 rig_name,
-                "Трансивер не подключён.\n"
-                "Подключите его через меню «Инструменты» → "
-                f"«Подключить {rig_name}».",
+                tr("Трансивер не подключён.\n") +
+                tr("Подключите его через меню «Инструменты» → ") +
+                f"{tr(KEYS[682])}{rig_name}».",
                 parent=self,
             )
             return
@@ -10152,7 +10187,7 @@ class QsoDialog(tk.Toplevel):
         if state is None or not state.frequency:
             messagebox.showwarning(
                 rig_name,
-                "Трансивер не вернул данные. Попробуйте ещё раз.",
+                tr("Трансивер не вернул данные. Попробуйте ещё раз."),
                 parent=self,
             )
             return
@@ -10171,10 +10206,10 @@ class QsoDialog(tk.Toplevel):
         ]
         replaced = False
         if replace and not messagebox.askyesno(
-            f"Данные из {rig_name}",
-            "Некоторые поля уже заполнены:\n"
+            f"{tr(KEYS[683])}{rig_name}",
+            tr("Некоторые поля уже заполнены:\n")
             + ", ".join(replace)
-            + f"\n\nЗаменить их данными из {rig_name}?",
+            + f"{tr(KEYS[684])}{rig_name}?",
             parent=self,
         ):
             found = {
@@ -10191,13 +10226,13 @@ class QsoDialog(tk.Toplevel):
         if band in BANDS:
             self._last_band_default = format_freq(BANDS[band][2])
 
-        status = f"Из {rig_name}: {format_freq(state.freq_mhz)} МГц · {state.mode}"
+        status = f"{tr(KEYS[677])}{rig_name}: {format_freq(state.freq_mhz)}{tr(KEYS[680])}{state.mode}"
         if state.s_meter is not None:
-            status += f" · S-метр {state.s_meter}"
+            status += f"{tr(KEYS[681])}{state.s_meter}"
         if state.log_mode not in MODES:
-            status += " · мода не распознана, выберите вручную"
+            status += tr(" · мода не распознана, выберите вручную")
         elif replace and not replaced:
-            status += " · непустые поля оставлены без изменений"
+            status += tr(" · непустые поля оставлены без изменений")
         self._set_lookup_status(status)
 
     def _on_band_change(self, _event=None) -> None:
@@ -10234,9 +10269,9 @@ class QsoDialog(tk.Toplevel):
         callsign = re.sub(r"\s+", "", raw).upper()
         if not CALLSIGN_RE.fullmatch(callsign) or not re.search(r"[A-Z]", callsign):
             messagebox.showwarning(
-                "Поиск позывного",
-                "Сначала введите корректный позывной, например R1ABC "
-                "или R1ABC/P.",
+                tr("Поиск позывного"),
+                tr("Сначала введите корректный позывной, например R1ABC "
+                "или R1ABC/P."),
                 parent=self,
             )
             self.callsign_entry.focus_set()
@@ -10244,9 +10279,9 @@ class QsoDialog(tk.Toplevel):
 
         self.vars["callsign"].set(callsign)
         self._lookup_queue = queue.Queue()
-        self.lookup_button.configure(state="disabled", text="Поиск…")
+        self.lookup_button.configure(state="disabled", text=tr("Поиск…"))
         self._set_lookup_status(
-            "Запрос к QRZ.RU / HamQTH / HamLog.online…"
+            tr("Запрос к QRZ.RU / HamQTH / HamLog.online…")
         )
         thread = threading.Thread(
             target=self._lookup_worker, args=(callsign,), daemon=True
@@ -10280,7 +10315,7 @@ class QsoDialog(tk.Toplevel):
         self._lookup_job = None
         self._lookup_queue = None
         try:
-            self.lookup_button.configure(state="normal", text="Найти")
+            self.lookup_button.configure(state="normal", text=tr("Найти"))
         except tk.TclError:
             pass
 
@@ -10292,7 +10327,7 @@ class QsoDialog(tk.Toplevel):
     def _apply_lookup_result(self, result: LookupResult) -> None:
         found = result.fields()
         if not found:
-            text = result.summary or "Данные не найдены."
+            text = result.summary or tr("Данные не найдены.")
             self._set_lookup_status(text, "error" if result.notes else "hint")
             return
 
@@ -10304,12 +10339,12 @@ class QsoDialog(tk.Toplevel):
         ]
         if replace:
             question = (
-                "Некоторые поля уже заполнены:\n"
+                tr("Некоторые поля уже заполнены:\n")
                 + ", ".join(replace)
-                + "\n\nЗаменить их найденными данными?"
+                + tr("\n\nЗаменить их найденными данными?")
             )
             if messagebox.askyesno(
-                "Найденные данные", question, parent=self
+                tr("Найденные данные"), question, parent=self
             ):
                 fill = found
             else:
@@ -10323,9 +10358,9 @@ class QsoDialog(tk.Toplevel):
         for key, value in fill.items():
             self.vars[key].set(value)
 
-        status = result.summary or "Данные найдены."
+        status = result.summary or tr("Данные найдены.")
         if replace and fill is not found:
-            status += " · непустые поля оставлены без изменений"
+            status += tr(" · непустые поля оставлены без изменений")
         self._set_lookup_status(status)
 
     def destroy(self) -> None:
@@ -10372,7 +10407,7 @@ class QsoDialog(tk.Toplevel):
             qso = normalize_qso(data)
         except ValueError as exc:
             messagebox.showerror(
-                "Проверка данных", str(exc), parent=self
+                tr("Проверка данных"), str(exc), parent=self
             )
             return
 
@@ -10383,13 +10418,13 @@ class QsoDialog(tk.Toplevel):
         if similar:
             other = similar[0]
             question = (
-                "Похожее QSO уже есть в журнале:\n\n"
+                tr("Похожее QSO уже есть в журнале:\n\n") +
                 f"{other.get('qso_date', '')} {other.get('time_on', '')} UTC · "
                 f"{other.get('callsign', '')} · {other.get('band', '')} · "
-                f"{other.get('mode', '')}\n\nВсё равно сохранить?"
+                f"{other.get('mode', '')}{tr(KEYS[678])}"
             )
             if not messagebox.askyesno(
-                "Возможный дубликат", question, parent=self
+                tr("Возможный дубликат"), question, parent=self
             ):
                 return
 
@@ -10421,7 +10456,7 @@ class StationDialog(tk.Toplevel):
         )
         self.vars: dict[str, tk.StringVar] = {}
 
-        self.title("Моя станция")
+        self.title(tr("Моя станция"))
         self.resizable(False, False)
         self.transient(master)
         self._build()
@@ -10443,13 +10478,13 @@ class StationDialog(tk.Toplevel):
         container.pack(fill="both", expand=True)
 
         frame = ttk.Labelframe(
-            container, text=" Моя станция ", padding=(10, 8)
+            container, text=tr(" Моя станция "), padding=(10, 8)
         )
         frame.pack(fill="x")
         frame.columnconfigure(1, weight=1)
 
         for row, (name, label, width) in enumerate(self.FIELDS):
-            ttk.Label(frame, text=label).grid(
+            ttk.Label(frame, text=tr(label)).grid(
                 row=row, column=0, sticky="e", padx=(0, 6), pady=3
             )
             var = tk.StringVar(value=getattr(self.settings, name))
@@ -10462,9 +10497,9 @@ class StationDialog(tk.Toplevel):
         ttk.Label(
             frame,
             text=(
-                "Позывной подставляется в новые QSO. "
+                tr("Позывной подставляется в новые QSO. "
                 "Локатор нужен для расчёта расстояния и азимута "
-                "до корреспондента."
+                "до корреспондента.")
             ),
             style="Hint.TLabel",
             wraplength=400,
@@ -10477,10 +10512,10 @@ class StationDialog(tk.Toplevel):
         buttons = ttk.Frame(container)
         buttons.pack(fill="x", pady=(12, 0))
         ttk.Button(
-            buttons, text="Отмена", command=self.destroy
+            buttons, text=tr("Отмена"), command=self.destroy
         ).pack(side="right")
         ttk.Button(
-            buttons, text="Сохранить", style="Accent.TButton",
+            buttons, text=tr("Сохранить"), style="Accent.TButton",
             command=self._save,
         ).pack(side="right", padx=(0, 8))
 
@@ -10501,8 +10536,8 @@ class StationDialog(tk.Toplevel):
             or not re.search(r"[A-Z]", callsign)
         ):
             messagebox.showerror(
-                "Моя станция",
-                "Позывной должен быть в формате R1ABC или R1ABC/P.",
+                tr("Моя станция"),
+                tr("Позывной должен быть в формате R1ABC или R1ABC/P."),
                 parent=self,
             )
             return
@@ -10511,8 +10546,8 @@ class StationDialog(tk.Toplevel):
         grid = values["my_grid"].upper()
         if grid and not GRID_RE.match(grid):
             messagebox.showerror(
-                "Моя станция",
-                "Локатор должен быть в формате KO85 или KO85AB.",
+                tr("Моя станция"),
+                tr("Локатор должен быть в формате KO85 или KO85AB."),
                 parent=self,
             )
             return
@@ -10524,8 +10559,8 @@ class StationDialog(tk.Toplevel):
             self.settings.save()
         except OSError as exc:
             messagebox.showerror(
-                "Моя станция",
-                f"Не удалось сохранить настройки:\n{exc}",
+                tr("Моя станция"),
+                f"{tr(KEYS[687])}{exc}",
                 parent=self,
             )
             return
@@ -10548,7 +10583,7 @@ class UpdateSettingsDialog(tk.Toplevel):
         )
         self.auto_var = tk.BooleanVar(value=settings.update_auto_check)
 
-        self.title("Настройки обновлений")
+        self.title(tr("Настройки обновлений"))
         self.resizable(False, False)
         self.transient(master)
         self._build()
@@ -10570,13 +10605,13 @@ class UpdateSettingsDialog(tk.Toplevel):
         container.pack(fill="both", expand=True)
 
         frame = ttk.Labelframe(
-            container, text=" Обновления ", padding=(10, 8)
+            container, text=tr(" Обновления "), padding=(10, 8)
         )
         frame.pack(fill="x")
         frame.columnconfigure(0, weight=1)
 
         ttk.Label(
-            frame, text="Публичная ссылка на папку Яндекс.Диска:"
+            frame, text=tr("Публичная ссылка на папку Яндекс.Диска:")
         ).grid(row=0, column=0, sticky="w")
         self.entry = ttk.Entry(
             frame, textvariable=self.url_var, width=60
@@ -10586,10 +10621,10 @@ class UpdateSettingsDialog(tk.Toplevel):
         ttk.Label(
             frame,
             text=(
-                "Откройте папку на Яндекс.Диске → «Поделиться» → "
+                tr("Откройте папку на Яндекс.Диске → «Поделиться» → "
                 "«Скопировать ссылку». Нужна ссылка вида\n"
                 "https://disk.yandex.ru/d/…\n"
-                "В папке должны лежать version.json и EXE журнала."
+                "В папке должны лежать version.json и EXE журнала.")
             ),
             style="Hint.TLabel",
             wraplength=470,
@@ -10597,17 +10632,17 @@ class UpdateSettingsDialog(tk.Toplevel):
         ).grid(row=2, column=0, sticky="w", pady=(0, 8))
 
         ttk.Checkbutton(
-            frame, text="Проверять обновления при запуске",
+            frame, text=tr("Проверять обновления при запуске"),
             variable=self.auto_var,
         ).grid(row=3, column=0, sticky="w")
 
         buttons = ttk.Frame(container)
         buttons.pack(fill="x", pady=(12, 0))
         ttk.Button(
-            buttons, text="Отмена", command=self.destroy
+            buttons, text=tr("Отмена"), command=self.destroy
         ).pack(side="right")
         ttk.Button(
-            buttons, text="Сохранить", style="Accent.TButton",
+            buttons, text=tr("Сохранить"), style="Accent.TButton",
             command=self._save,
         ).pack(side="right", padx=(0, 8))
 
@@ -10623,7 +10658,7 @@ class UpdateSettingsDialog(tk.Toplevel):
         try:
             url = validate_update_url(raw) if raw else ""
         except ValueError as exc:
-            messagebox.showerror("Обновления", str(exc), parent=self)
+            messagebox.showerror(tr("Обновления"), str(exc), parent=self)
             return
         self.settings.update_url = url
         self.settings.update_auto_check = bool(self.auto_var.get())
@@ -10631,8 +10666,8 @@ class UpdateSettingsDialog(tk.Toplevel):
             self.settings.save()
         except OSError as exc:
             messagebox.showerror(
-                "Обновления",
-                f"Не удалось сохранить настройки:\n{exc}",
+                tr("Обновления"),
+                f"{tr(KEYS[687])}{exc}",
                 parent=self,
             )
             return
@@ -10651,7 +10686,7 @@ class StationProfilesDialog(tk.Toplevel):
         self.settings = settings
         self.on_change = on_change or (lambda: None)
         self.profiles: list[dict[str, str]] = []
-        self.title("Профили станции")
+        self.title(tr("Профили станции"))
         self.resizable(False, False)
         self.transient(master)
         self._build()
@@ -10670,7 +10705,7 @@ class StationProfilesDialog(tk.Toplevel):
     def _build(self) -> None:
         box = ttk.Frame(self, padding=14)
         box.pack(fill="both", expand=True)
-        frame = ttk.Labelframe(box, text=" Профили ", padding=(8, 6))
+        frame = ttk.Labelframe(box, text=tr(" Профили "), padding=(8, 6))
         frame.pack(side="left", fill="both")
         frame.columnconfigure(0, weight=1)
         frame.rowconfigure(0, weight=1)
@@ -10687,18 +10722,18 @@ class StationProfilesDialog(tk.Toplevel):
         actions = ttk.Frame(box)
         actions.pack(side="left", fill="y", padx=(10, 0))
         ttk.Button(
-            actions, text="Активировать", command=self._activate, width=18
+            actions, text=tr("Активировать"), command=self._activate, width=18
         ).pack(pady=(0, 6))
         ttk.Button(
-            actions, text="Изменить…", command=self._edit, width=18
+            actions, text=tr("Изменить…"), command=self._edit, width=18
         ).pack(pady=(0, 6))
         ttk.Button(
-            actions, text="Добавить из текущего", command=self._add, width=18
+            actions, text=tr("Добавить из текущего"), command=self._add, width=18
         ).pack(pady=(0, 6))
         ttk.Button(
-            actions, text="Удалить", command=self._delete, width=18
+            actions, text=tr("Удалить"), command=self._delete, width=18
         ).pack(pady=(0, 6))
-        ttk.Button(actions, text="Закрыть", command=self.destroy, width=18).pack()
+        ttk.Button(actions, text=tr("Закрыть"), command=self.destroy, width=18).pack()
 
         self.hint_var = tk.StringVar(value="")
         ttk.Label(
@@ -10714,7 +10749,7 @@ class StationProfilesDialog(tk.Toplevel):
         self.listbox.delete(0, "end")
         active = (self.settings.active_profile or "").upper()
         for profile in self.profiles:
-            label = profile["my_callsign"] or "(без позывного)"
+            label = profile["my_callsign"] or tr("(без позывного)")
             if profile["my_qth"]:
                 label += f" — {profile['my_qth']}"
             self.listbox.insert("end", label)
@@ -10724,12 +10759,12 @@ class StationProfilesDialog(tk.Toplevel):
         if not self.listbox.curselection() and self.profiles:
             self.listbox.selection_set(0)
         self.hint_var.set(
-            "Профилей нет — нажмите «Добавить из текущего»."
+            tr("Профилей нет — нажмите «Добавить из текущего».")
             if not self.profiles
             else (
-                "Активный профиль подставляет свой позывной в новые QSO "
+                tr("Активный профиль подставляет свой позывной в новые QSO "
                 "и используется при отправке в HamLog.online. "
-                "Delete в списке удаляет выбранный профиль."
+                "Delete в списке удаляет выбранный профиль.")
             )
         )
 
@@ -10769,7 +10804,7 @@ class StationProfilesDialog(tk.Toplevel):
         snapshot = profile_from_settings(self.settings)
         if not snapshot["my_callsign"].strip():
             messagebox.showinfo(
-                "Профили", "Сначала укажите позывной в «Моя станция»."
+                tr("Профили"), tr("Сначала укажите позывной в «Моя станция».")
             )
             return
         profiles = load_profiles(self.settings)
@@ -10780,9 +10815,9 @@ class StationProfilesDialog(tk.Toplevel):
         profile = self._selected()
         if not profile:
             return
-        label = profile["my_callsign"] or "(без позывного)"
+        label = profile["my_callsign"] or tr("(без позывного)")
         if not messagebox.askyesno(
-            "Профили", f"Удалить профиль {label}?", parent=self
+            tr("Профили"), f"{tr(KEYS[721])}{label}?", parent=self
         ):
             return
         profiles = [p for p in self.profiles if p is not profile]
@@ -10806,7 +10841,7 @@ class LookupSettingsDialog(tk.Toplevel):
         self.vars: dict[str, tk.StringVar] = {}
         self.bools: dict[str, tk.BooleanVar] = {}
 
-        self.title("Настройки поиска позывных")
+        self.title(tr("Настройки поиска позывных"))
         self.resizable(False, False)
         self.transient(master)
         self._build()
@@ -10850,9 +10885,9 @@ class LookupSettingsDialog(tk.Toplevel):
         )
         qrz.pack(fill="x")
         qrz.columnconfigure(1, weight=1)
-        add_entry(qrz, 0, "Логин:", "qrz_user", self.settings.qrz_user)
+        add_entry(qrz, 0, tr("Логин:"), "qrz_user", self.settings.qrz_user)
         add_entry(
-            qrz, 1, "Пароль:", "qrz_password",
+            qrz, 1, tr("Пароль:"), "qrz_password",
             self.settings.qrz_password, show="*",
         )
         add_entry(qrz, 2, "Agent:", "qrz_agent", self.settings.qrz_agent)
@@ -10861,14 +10896,14 @@ class LookupSettingsDialog(tk.Toplevel):
         )
         ttk.Checkbutton(
             qrz,
-            text="Если API недоступен, читать открытую страницу qrz.ru",
+            text=tr("Если API недоступен, читать открытую страницу qrz.ru"),
             variable=self.bools["qrz_public_fallback"],
         ).grid(row=3, column=0, columnspan=2, sticky="w", pady=(4, 0))
         ttk.Label(
             qrz,
             text=(
-                "Доступ к XML API выдаётся бесплатно в личном кабинете "
-                "QRZ.RU: «Личные данные» → «XML API»."
+                tr("Доступ к XML API выдаётся бесплатно в личном кабинете "
+                "QRZ.RU: «Личные данные» → «XML API».")
             ),
             style="Hint.TLabel",
             wraplength=520,
@@ -10876,22 +10911,22 @@ class LookupSettingsDialog(tk.Toplevel):
         ).grid(row=4, column=0, columnspan=2, sticky="w", pady=(4, 0))
 
         hamqth = ttk.Labelframe(
-            container, text=" HamQTH (необязательно) ", padding=(10, 8)
+            container, text=tr(" HamQTH (необязательно) "), padding=(10, 8)
         )
         hamqth.pack(fill="x", pady=(10, 0))
         hamqth.columnconfigure(1, weight=1)
         add_entry(
-            hamqth, 0, "Позывной:", "hamqth_user", self.settings.hamqth_user
+            hamqth, 0, tr("Позывной:"), "hamqth_user", self.settings.hamqth_user
         )
         add_entry(
-            hamqth, 1, "Пароль:", "hamqth_password",
+            hamqth, 1, tr("Пароль:"), "hamqth_password",
             self.settings.hamqth_password, show="*",
         )
         ttk.Label(
             hamqth,
             text=(
-                "Бесплатная регистрация на hamqth.com. HamQTH обычно "
-                "содержит QTH-локатор, которого нет в QRZ.RU."
+                tr("Бесплатная регистрация на hamqth.com. HamQTH обычно "
+                "содержит QTH-локатор, которого нет в QRZ.RU.")
             ),
             style="Hint.TLabel",
             wraplength=520,
@@ -10908,21 +10943,21 @@ class LookupSettingsDialog(tk.Toplevel):
         )
         ttk.Checkbutton(
             hamlog,
-            text="Проверять позывной на HamLog.online",
+            text=tr("Проверять позывной на HamLog.online"),
             variable=self.bools["hamlog_enabled"],
         ).grid(row=0, column=0, columnspan=2, sticky="w")
         add_entry(
-            hamlog, 1, "API-ключ:", "hamlog_api_key",
+            hamlog, 1, tr("API-ключ:"), "hamlog_api_key",
             self.settings.hamlog_api_key, show="*",
         )
         ttk.Label(
             hamlog,
             text=(
-                "Ключ нужен для отправки QSO (Файл → Отправить в HamLog.online). "
+                tr("Ключ нужен для отправки QSO (Файл → Отправить в HamLog.online). "
                 "Сначала войдите на hamlog.online через WWPass, затем откройте "
                 "страницу агента. Ключ приходит ссылкой "
                 "hamlogagent://setapikey?apikey=… — вставьте сюда всю ссылку "
-                "или только значение apikey. Проверка позывного работает без ключа."
+                "или только значение apikey. Проверка позывного работает без ключа.")
             ),
             style="Hint.TLabel",
             wraplength=520,
@@ -10931,20 +10966,20 @@ class LookupSettingsDialog(tk.Toplevel):
         key_buttons = ttk.Frame(hamlog)
         key_buttons.grid(row=3, column=0, columnspan=2, sticky="w", pady=(4, 0))
         ttk.Button(
-            key_buttons, text="Получить ключ…", command=self._open_hamlog_key
+            key_buttons, text=tr("Получить ключ…"), command=self._open_hamlog_key
         ).pack(side="left")
         ttk.Button(
-            key_buttons, text="Проверить ключ", command=self._check_hamlog_key
+            key_buttons, text=tr("Проверить ключ"), command=self._check_hamlog_key
         ).pack(side="left", padx=(6, 0))
         ttk.Button(
-            key_buttons, text="Взять ключ из агента",
+            key_buttons, text=tr("Взять ключ из агента"),
             command=self._take_key_from_agent,
         ).pack(side="left", padx=(6, 0))
 
         ttk.Label(
             container,
             text=(
-                "Пароли хранятся в открытом виде в локальном файле:\n"
+                tr("Пароли хранятся в открытом виде в локальном файле:\n") +
                 f"{default_config_path()}"
             ),
             style="Hint.TLabel",
@@ -10954,10 +10989,10 @@ class LookupSettingsDialog(tk.Toplevel):
         buttons = ttk.Frame(container)
         buttons.pack(fill="x", pady=(12, 0))
         ttk.Button(
-            buttons, text="Отмена", command=self.destroy
+            buttons, text=tr("Отмена"), command=self.destroy
         ).pack(side="right")
         ttk.Button(
-            buttons, text="Сохранить", style="Accent.TButton",
+            buttons, text=tr("Сохранить"), style="Accent.TButton",
             command=self._save,
         ).pack(side="right", padx=(0, 8))
 
@@ -10976,21 +11011,21 @@ class LookupSettingsDialog(tk.Toplevel):
         if not key:
             messagebox.showinfo(
                 "HAMLOG Agent",
-                "Ключ агента не найден. Нажмите «Открыть приложение» в окне "
-                "браузера, чтобы агент получил ключ, и повторите.",
+                tr("Ключ агента не найден. Нажмите «Открыть приложение» в окне "
+                "браузера, чтобы агент получил ключ, и повторите."),
                 parent=self,
             )
             return
         self.vars["hamlog_api_key"].set(key)
         messagebox.showinfo(
-            "HAMLOG Agent", "Ключ скопирован из агента.", parent=self
+            "HAMLOG Agent", tr("Ключ скопирован из агента."), parent=self
         )
 
     def _check_hamlog_key(self) -> None:
         key = normalize_hamlog_key(self.vars["hamlog_api_key"].get())
         if not key:
             messagebox.showinfo(
-                "HamLog.online", "Введите API-ключ.", parent=self
+                "HamLog.online", tr("Введите API-ключ."), parent=self
             )
             return
         try:
@@ -11000,7 +11035,7 @@ class LookupSettingsDialog(tk.Toplevel):
             return
         details = json.dumps(result, ensure_ascii=False, indent=2)
         messagebox.showinfo(
-            "HamLog.online", f"Ключ принят:\n{details}", parent=self
+            "HamLog.online", f"{tr(KEYS[741])}{details}", parent=self
         )
 
     def _save(self) -> None:
@@ -11011,17 +11046,17 @@ class LookupSettingsDialog(tk.Toplevel):
 
         if bool(qrz_user) != bool(qrz_password):
             messagebox.showerror(
-                "Настройки поиска",
-                "Для QRZ.RU укажите и логин, и пароль XML API "
-                "(или оставьте оба поля пустыми).",
+                tr("Настройки поиска"),
+                tr("Для QRZ.RU укажите и логин, и пароль XML API "
+                "(или оставьте оба поля пустыми)."),
                 parent=self,
             )
             return
         if bool(hamqth_user) != bool(hamqth_password):
             messagebox.showerror(
-                "Настройки поиска",
-                "Для HamQTH укажите и позывной, и пароль "
-                "(или оставьте оба поля пустыми).",
+                tr("Настройки поиска"),
+                tr("Для HamQTH укажите и позывной, и пароль "
+                "(или оставьте оба поля пустыми)."),
                 parent=self,
             )
             return
@@ -11049,8 +11084,8 @@ class LookupSettingsDialog(tk.Toplevel):
             new_settings.save()
         except OSError as exc:
             messagebox.showerror(
-                "Настройки поиска",
-                f"Не удалось сохранить настройки:\n{exc}",
+                tr("Настройки поиска"),
+                f"{tr(KEYS[687])}{exc}",
                 parent=self,
             )
             return
@@ -11085,16 +11120,16 @@ class G90SettingsDialog(tk.Toplevel):
         self.rig_model_var = tk.StringVar(
             value=ALL_RIG_PROFILES[rig_model].name
         )
-        self.port_var = tk.StringVar(value=current_port or self.AUTO)
+        self.port_var = tk.StringVar(value=current_port or tr(self.AUTO))
         profile = ALL_RIG_PROFILES[rig_model]
         default_baud = settings.g90_baud or settings.rig_baud or profile.default_baud
         self.baud_var = tk.StringVar(value=str(default_baud))
         self.autoconnect_var = tk.BooleanVar(
             value=bool(settings.g90_autoconnect or settings.rig_autoconnect)
         )
-        self._port_values = [self.AUTO] + ports
+        self._port_values = [tr(self.AUTO)] + ports
 
-        self.title("Настройки трансивера (CAT)")
+        self.title(tr("Настройки трансивера (CAT)"))
         self.resizable(False, False)
         self.transient(master)
         self._build()
@@ -11115,14 +11150,14 @@ class G90SettingsDialog(tk.Toplevel):
         container.pack(fill="both", expand=True)
 
         rig = ttk.Labelframe(
-            container, text=" CAT-трансивер ", padding=(10, 8)
+            container, text=tr(" CAT-трансивер "), padding=(10, 8)
         )
         rig.pack(fill="x", padx=4, pady=4)
         rig.columnconfigure(1, weight=1)
 
         # Модель трансивера
         model_values = [ALL_RIG_PROFILES[m].name for m in self.RIG_MODELS]
-        ttk.Label(rig, text="Модель:").grid(
+        ttk.Label(rig, text=tr("Модель:")).grid(
             row=0, column=0, sticky="e", padx=(0, 6), pady=3
         )
         self.model_combo = ttk.Combobox(
@@ -11133,7 +11168,7 @@ class G90SettingsDialog(tk.Toplevel):
         self.model_combo.grid(row=0, column=1, sticky="we", pady=3)
         self.model_combo.bind("<<ComboboxSelected>>", self._on_model_change)
 
-        ttk.Label(rig, text="COM-порт:").grid(
+        ttk.Label(rig, text=tr("COM-порт:")).grid(
             row=1, column=0, sticky="e", padx=(0, 6), pady=3
         )
         ttk.Combobox(
@@ -11141,7 +11176,7 @@ class G90SettingsDialog(tk.Toplevel):
             state="readonly", width=24,
         ).grid(row=1, column=1, sticky="we", pady=3)
 
-        ttk.Label(rig, text="Скорость:").grid(
+        ttk.Label(rig, text=tr("Скорость:")).grid(
             row=2, column=0, sticky="e", padx=(0, 6), pady=3
         )
         self.baud_combo = ttk.Combobox(
@@ -11154,19 +11189,19 @@ class G90SettingsDialog(tk.Toplevel):
 
         ttk.Checkbutton(
             rig,
-            text="Подключаться при запуске программы",
+            text=tr("Подключаться при запуске программы"),
             variable=self.autoconnect_var,
         ).grid(row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
 
         buttons = ttk.Frame(rig)
         buttons.grid(row=4, column=0, columnspan=2, sticky="w", pady=(8, 0))
         self.detect_button = ttk.Button(
-            buttons, text="Определить порт",
+            buttons, text=tr("Определить порт"),
             command=lambda: self._start_worker("detect"),
         )
         self.detect_button.pack(side="left")
         self.test_button = ttk.Button(
-            buttons, text="Проверить связь",
+            buttons, text=tr("Проверить связь"),
             command=lambda: self._start_worker("test"),
         )
         self.test_button.pack(side="left", padx=(6, 0))
@@ -11189,7 +11224,7 @@ class G90SettingsDialog(tk.Toplevel):
 
         ttk.Label(
             container,
-            text=f"Настройки хранятся в: {default_config_path()}",
+            text=f"{tr(KEYS[742])}{default_config_path()}",
             style="Hint.TLabel",
             justify="left",
         ).pack(anchor="w", pady=(6, 0))
@@ -11197,10 +11232,10 @@ class G90SettingsDialog(tk.Toplevel):
         footer = ttk.Frame(container)
         footer.pack(fill="x", pady=(12, 0))
         ttk.Button(
-            footer, text="Отмена", command=self.destroy
+            footer, text=tr("Отмена"), command=self.destroy
         ).pack(side="right")
         ttk.Button(
-            footer, text="Сохранить", style="Accent.TButton",
+            footer, text=tr("Сохранить"), style="Accent.TButton",
             command=self._save,
         ).pack(side="right", padx=(0, 8))
 
@@ -11223,16 +11258,16 @@ class G90SettingsDialog(tk.Toplevel):
 
     def _help_text(self) -> str:
         profile = self._profile()
-        cable = getattr(profile, "cable_hint", "кабель CAT (USB-COM)")
+        cable = getattr(profile, "cable_hint", tr("кабель CAT (USB-COM)"))
         note = getattr(profile, "note", "")
         text = (
-            f"Трансивер {profile.name} должен быть включён. "
-            f"Нужен {cable}; скорость — {profile.default_baud} бод."
+            f"{tr(KEYS[743])}{profile.name}{tr(KEYS[744])}"
+            f"{tr(KEYS[745])}{cable}{tr(KEYS[746])}{profile.default_baud}{tr(KEYS[747])}"
         )
         if note:
             text += f"\n{note}"
         return text + (
-            "\nБез pyserial подключение недоступно: pip install pyserial"
+            tr("\nБез pyserial подключение недоступно: pip install pyserial")
         )
 
     def _on_model_change(self, *_args) -> None:
@@ -11244,7 +11279,7 @@ class G90SettingsDialog(tk.Toplevel):
         except (AttributeError, tk.TclError):
             pass
         self._set_status(
-            f"{profile.name}: скорость {profile.default_baud} бод"
+            f"{profile.name}{tr(KEYS[748])}{profile.default_baud}{tr(KEYS[749])}"
         )
 
     def _update_bauds(self) -> None:
@@ -11268,7 +11303,8 @@ class G90SettingsDialog(tk.Toplevel):
 
     def _selected_port(self) -> str:
         value = self.port_var.get().strip()
-        return "" if value in ("", self.AUTO) else value
+        canon = tr_reverse(value)
+        return "" if canon in ("", self.AUTO) else canon
 
     def _selected_baud(self) -> int:
         try:
@@ -11304,15 +11340,15 @@ class G90SettingsDialog(tk.Toplevel):
         try:
             if serial is None:
                 raise G90Error(
-                    "нужен пакет pyserial:\n  pip install pyserial"
+                    tr("нужен пакет pyserial:\n  pip install pyserial")
                 )
             profile = self._profile()
             if kind == "detect":
                 found = detect_rig_port(profile, baud)
                 if not found:
                     raise G90Error(
-                        f"{profile.name} не найден ни на одном COM-порте. "
-                        "Проверьте питание и кабель CAT."
+                        f"{profile.name}{tr(KEYS[750])}"
+                        + tr("Проверьте питание и кабель CAT.")
                     )
                 port = found
                 self._queue.put(("port", port))
@@ -11355,17 +11391,17 @@ class G90SettingsDialog(tk.Toplevel):
             self.port_var.set(str(payload))
             if str(payload) not in self._port_values:
                 self._port_values.append(str(payload))
-            self._set_status(f"Найден порт {payload}. Проверяю связь…")
+            self._set_status(f"{tr(KEYS[751])}{payload}{tr(KEYS[752])}")
             self._start_worker("test")
             return
 
         state = payload
         text = (
-            f"Связь есть: {format_freq(state.freq_mhz)} МГц · "
+            f"{tr(KEYS[753])}{format_freq(state.freq_mhz)}{tr(KEYS[680])}"
             f"{state.mode}"
         )
         if state.s_meter is not None:
-            text += f" · S-метр {state.s_meter}"
+            text += f"{tr(KEYS[681])}{state.s_meter}"
         self._set_status(text)
 
     def _save(self) -> None:
@@ -11389,8 +11425,8 @@ class G90SettingsDialog(tk.Toplevel):
             new_settings.save()
         except OSError as exc:
             messagebox.showerror(
-                "Настройки трансивера",
-                f"Не удалось сохранить настройки:\n{exc}",
+                tr("Настройки трансивера"),
+                f"{tr(KEYS[687])}{exc}",
                 parent=self,
             )
             return
@@ -11420,7 +11456,7 @@ class JTDXSettingsDialog(tk.Toplevel):
         self.adif_var = tk.StringVar(value=settings.jtdx_adif_path)
         self.autosave_var = tk.BooleanVar(value=settings.jtdx_autosave)
 
-        self.title("Настройки JTDX")
+        self.title(tr("Настройки JTDX"))
         self.resizable(False, False)
         self.transient(master)
         self._build()
@@ -11446,7 +11482,7 @@ class JTDXSettingsDialog(tk.Toplevel):
         jtdx.pack(fill="x")
         jtdx.columnconfigure(1, weight=1)
 
-        ttk.Label(jtdx, text="ADIF файл:").grid(
+        ttk.Label(jtdx, text=tr("ADIF файл:")).grid(
             row=0, column=0, sticky="e", padx=(0, 6), pady=3
         )
         ttk.Entry(
@@ -11454,22 +11490,22 @@ class JTDXSettingsDialog(tk.Toplevel):
         ).grid(row=0, column=1, sticky="we", pady=3)
 
         ttk.Button(
-            jtdx, text="Обзор…", command=self._browse_adif
+            jtdx, text=tr("Обзор…"), command=self._browse_adif
         ).grid(row=0, column=2, padx=(6, 0), pady=3)
 
         ttk.Checkbutton(
             jtdx,
-            text="Автоматически импортировать при запуске",
+            text=tr("Автоматически импортировать при запуске"),
             variable=self.autosave_var,
         ).grid(row=1, column=0, columnspan=3, sticky="w", pady=(6, 0))
 
         ttk.Label(
             container,
             text=(
-                "Путь к ADIF файлу JTDX:\n"
+                tr("Путь к ADIF файлу JTDX:\n"
                 "Обычно: %USERPROFILE%\\JTDX\\Logs\\\\*.adi\n\n"
                 "Откройте JTDX → Настройки → Журнал → ADIF файл\n"
-                "или укажите полный путь к последнему .adi файлу."
+                "или укажите полный путь к последнему .adi файлу.")
             ),
             style="Hint.TLabel",
             wraplength=450,
@@ -11479,18 +11515,18 @@ class JTDXSettingsDialog(tk.Toplevel):
         footer = ttk.Frame(container)
         footer.pack(fill="x", pady=(12, 0))
         ttk.Button(
-            footer, text="Отмена", command=self.destroy
+            footer, text=tr("Отмена"), command=self.destroy
         ).pack(side="right")
         ttk.Button(
-            footer, text="Сохранить", style="Accent.TButton",
+            footer, text=tr("Сохранить"), style="Accent.TButton",
             command=self._save,
         ).pack(side="right", padx=(0, 8))
 
     def _browse_adif(self) -> None:
         path = filedialog.askopenfilename(
             parent=self,
-            title="Выберите ADIF файл JTDX",
-            filetypes=[("ADIF", "*.adi"), ("Все файлы", "*.*")],
+            title=tr("Выберите ADIF файл JTDX"),
+            filetypes=[("ADIF", "*.adi"), (tr("Все файлы"), "*.*")],
             initialdir=str(Path.home()),
         )
         if path:
@@ -11526,7 +11562,7 @@ class UdpSettingsDialog(tk.Toplevel):
         self.port_var = tk.StringVar(value=str(settings.udp_port or 2237))
         self.autosave_var = tk.BooleanVar(value=settings.udp_autosave)
 
-        self.title("Настройки UDP (WSJT-X / JTDX)")
+        self.title(tr("Настройки UDP (WSJT-X / JTDX)"))
         self.resizable(False, False)
         self.transient(master)
         self._build()
@@ -11548,21 +11584,21 @@ class UdpSettingsDialog(tk.Toplevel):
 
         ttk.Checkbutton(
             container,
-            text="Слушать WSJT-X / JTDX по UDP",
+            text=tr("Слушать WSJT-X / JTDX по UDP"),
             variable=self.enabled_var,
         ).pack(anchor="w")
 
-        box = ttk.Labelframe(container, text=" UDP-сервер ", padding=(10, 8))
+        box = ttk.Labelframe(container, text=tr(" UDP-сервер "), padding=(10, 8))
         box.pack(fill="x", pady=(10, 0))
         box.columnconfigure(1, weight=1)
 
-        ttk.Label(box, text="Адрес:").grid(
+        ttk.Label(box, text=tr("Адрес:")).grid(
             row=0, column=0, sticky="e", padx=(0, 6), pady=3
         )
         ttk.Entry(box, textvariable=self.host_var, width=20).grid(
             row=0, column=1, sticky="we", pady=3
         )
-        ttk.Label(box, text="Порт:").grid(
+        ttk.Label(box, text=tr("Порт:")).grid(
             row=1, column=0, sticky="e", padx=(0, 6), pady=3
         )
         ttk.Entry(box, textvariable=self.port_var, width=10).grid(
@@ -11570,18 +11606,18 @@ class UdpSettingsDialog(tk.Toplevel):
         )
         ttk.Checkbutton(
             box,
-            text="Добавлять QSO в журнал после Log QSO",
+            text=tr("Добавлять QSO в журнал после Log QSO"),
             variable=self.autosave_var,
         ).grid(row=2, column=0, columnspan=2, sticky="w", pady=(6, 0))
 
         ttk.Label(
             container,
             text=(
-                "В WSJT-X: Настройки → Дополнительно → UDP Server;\n"
+                tr("В WSJT-X: Настройки → Дополнительно → UDP Server;\n"
                 "в JTDX: Настройки → Дополнительно → UDP.\n"
                 "Адрес 127.0.0.1 и порт 2237 — значения по умолчанию.\n"
                 "Декод подставляет позывной и локатор в форму QSO,\n"
-                "а «Log QSO» сохраняет связь с проверкой дубликатов."
+                "а «Log QSO» сохраняет связь с проверкой дубликатов.")
             ),
             style="Hint.TLabel",
             wraplength=450,
@@ -11591,10 +11627,10 @@ class UdpSettingsDialog(tk.Toplevel):
         footer = ttk.Frame(container)
         footer.pack(fill="x", pady=(12, 0))
         ttk.Button(
-            footer, text="Отмена", command=self.destroy
+            footer, text=tr("Отмена"), command=self.destroy
         ).pack(side="right")
         ttk.Button(
-            footer, text="Сохранить", style="Accent.TButton",
+            footer, text=tr("Сохранить"), style="Accent.TButton",
             command=self._save,
         ).pack(side="right", padx=(0, 8))
 
@@ -11611,12 +11647,12 @@ class UdpSettingsDialog(tk.Toplevel):
             port = int(self.port_var.get().strip())
         except ValueError:
             messagebox.showerror(
-                "Настройки UDP", "Порт должен быть числом.", parent=self
+                tr("Настройки UDP"), tr("Порт должен быть числом."), parent=self
             )
             return
         if not 1 <= port <= 65535:
             messagebox.showerror(
-                "Настройки UDP", "Порт должен быть от 1 до 65535.", parent=self
+                tr("Настройки UDP"), tr("Порт должен быть от 1 до 65535."), parent=self
             )
             return
         self.settings.udp_enabled = self.enabled_var.get()
@@ -11645,7 +11681,7 @@ class ClusterSettingsDialog(tk.Toplevel):
         )
         self.user_var = tk.StringVar(value=settings.cluster_user)
 
-        self.title("Настройки DX-кластера")
+        self.title(tr("Настройки DX-кластера"))
         self.resizable(False, False)
         self.transient(master)
         self._build()
@@ -11667,27 +11703,27 @@ class ClusterSettingsDialog(tk.Toplevel):
 
         ttk.Checkbutton(
             container,
-            text="Подключаться к DX-кластеру при запуске",
+            text=tr("Подключаться к DX-кластеру при запуске"),
             variable=self.enabled_var,
         ).pack(anchor="w")
 
-        box = ttk.Labelframe(container, text=" Узел telnet ", padding=(10, 8))
+        box = ttk.Labelframe(container, text=tr(" Узел telnet "), padding=(10, 8))
         box.pack(fill="x", pady=(10, 0))
         box.columnconfigure(1, weight=1)
 
-        ttk.Label(box, text="Сервер:").grid(
+        ttk.Label(box, text=tr("Сервер:")).grid(
             row=0, column=0, sticky="e", padx=(0, 6), pady=3
         )
         ttk.Entry(box, textvariable=self.host_var, width=28).grid(
             row=0, column=1, sticky="we", pady=3
         )
-        ttk.Label(box, text="Порт:").grid(
+        ttk.Label(box, text=tr("Порт:")).grid(
             row=1, column=0, sticky="e", padx=(0, 6), pady=3
         )
         ttk.Entry(box, textvariable=self.port_var, width=10).grid(
             row=1, column=1, sticky="w", pady=3
         )
-        ttk.Label(box, text="Ваш позывной:").grid(
+        ttk.Label(box, text=tr("Ваш позывной:")).grid(
             row=2, column=0, sticky="e", padx=(0, 6), pady=3
         )
         ttk.Entry(box, textvariable=self.user_var, width=20).grid(
@@ -11697,11 +11733,11 @@ class ClusterSettingsDialog(tk.Toplevel):
         ttk.Label(
             container,
             text=(
-                "Популярные узлы: dxc.w1nr.net:23, cluster.ham-radio.ch:23.\n"
+                tr("Популярные узлы: dxc.w1nr.net:23, cluster.ham-radio.ch:23.\n"
                 "Нужен интернет. Споты обновляются в фоне, буфер — последние\n"
                 "200 спотов за 30 минут. Позывной отправляется по запросу\n"
                 "«login:». Если поле пустое, используется позывной активного\n"
-                "профиля станции, а при его отсутствии — запрос при включении."
+                "профиля станции, а при его отсутствии — запрос при включении.")
             ),
             style="Hint.TLabel",
             wraplength=450,
@@ -11711,10 +11747,10 @@ class ClusterSettingsDialog(tk.Toplevel):
         footer = ttk.Frame(container)
         footer.pack(fill="x", pady=(12, 0))
         ttk.Button(
-            footer, text="Отмена", command=self.destroy
+            footer, text=tr("Отмена"), command=self.destroy
         ).pack(side="right")
         ttk.Button(
-            footer, text="Сохранить", style="Accent.TButton",
+            footer, text=tr("Сохранить"), style="Accent.TButton",
             command=self._save,
         ).pack(side="right", padx=(0, 8))
 
@@ -11731,13 +11767,13 @@ class ClusterSettingsDialog(tk.Toplevel):
             port = int(self.port_var.get().strip())
         except ValueError:
             messagebox.showerror(
-                "Настройки DX-кластера", "Порт должен быть числом.", parent=self
+                tr("Настройки DX-кластера"), tr("Порт должен быть числом."), parent=self
             )
             return
         if not 1 <= port <= 65535:
             messagebox.showerror(
-                "Настройки DX-кластера",
-                "Порт должен быть от 1 до 65535.", parent=self,
+                tr("Настройки DX-кластера"),
+                tr("Порт должен быть от 1 до 65535."), parent=self,
             )
             return
         self.settings.cluster_enabled = self.enabled_var.get()
@@ -11762,7 +11798,7 @@ class ClusterLoginDialog(tk.Toplevel):
             if load_profiles(settings) else ""
         )
         self.callsign_var = tk.StringVar(value=initial)
-        self.title("Позывной для DX-кластера")
+        self.title(tr("Позывной для DX-кластера"))
         self.resizable(False, False)
         self.transient(master)
         self._build()
@@ -11788,7 +11824,7 @@ class ClusterLoginDialog(tk.Toplevel):
         box.pack(fill="both", expand=True)
         ttk.Label(
             box,
-            text="Укажите свой позывной для входа в DX-кластер:",
+            text=tr("Укажите свой позывной для входа в DX-кластер:"),
         ).pack(anchor="w")
         self.callsign_entry = ttk.Entry(
             box, textvariable=self.callsign_var, width=20
@@ -11797,9 +11833,9 @@ class ClusterLoginDialog(tk.Toplevel):
         ttk.Label(
             box,
             text=(
-                "Узел использует позывной для идентификации и не выдаёт\n"
+                tr("Узел использует позывной для идентификации и не выдаёт\n"
                 "споты без входа. Позывной сохраняется в настройках этого\n"
-                "пользователя; при повторном входе узел может добавить SSID."
+                "пользователя; при повторном входе узел может добавить SSID.")
             ),
             style="Hint.TLabel",
             wraplength=360,
@@ -11807,11 +11843,11 @@ class ClusterLoginDialog(tk.Toplevel):
         ).pack(anchor="w", pady=(8, 0))
         footer = ttk.Frame(box)
         footer.pack(fill="x", pady=(12, 0))
-        ttk.Button(footer, text="Отмена", command=self.destroy).pack(
+        ttk.Button(footer, text=tr("Отмена"), command=self.destroy).pack(
             side="right"
         )
         ttk.Button(
-            footer, text="Подключиться", style="Accent.TButton",
+            footer, text=tr("Подключиться"), style="Accent.TButton",
             command=self._save,
         ).pack(side="right", padx=(0, 8))
 
@@ -11819,8 +11855,8 @@ class ClusterLoginDialog(tk.Toplevel):
         call = clean_callsign(self.callsign_var.get())
         if not valid_callsign(call):
             messagebox.showerror(
-                "DX-кластер",
-                "Укажите корректный позывной (например, UD6AUO).",
+                tr("DX-кластер"),
+                tr("Укажите корректный позывной (например, UD6AUO)."),
                 parent=self,
             )
             return
@@ -11842,7 +11878,7 @@ class PhoneSyncSettingsDialog(tk.Toplevel):
         self.port_var = tk.StringVar(value=str(settings.phone_sync_port or 8765))
         self.token_var = tk.StringVar(value=settings.phone_sync_token or "")
 
-        self.title("Приём QSO с телефона")
+        self.title(tr("Приём QSO с телефона"))
         self.resizable(False, False)
         self.transient(master)
         self._build()
@@ -11864,45 +11900,45 @@ class PhoneSyncSettingsDialog(tk.Toplevel):
 
         ttk.Checkbutton(
             container,
-            text="Принимать QSO с телефона по Wi-Fi",
+            text=tr("Принимать QSO с телефона по Wi-Fi"),
             variable=self.enabled_var,
             command=self._refresh_url,
         ).pack(anchor="w")
 
-        box = ttk.Labelframe(container, text=" Сервер журнала ", padding=(10, 8))
+        box = ttk.Labelframe(container, text=tr(" Сервер журнала "), padding=(10, 8))
         box.pack(fill="x", pady=(10, 0))
         box.columnconfigure(1, weight=1)
 
-        ttk.Label(box, text="Порт:").grid(
+        ttk.Label(box, text=tr("Порт:")).grid(
             row=0, column=0, sticky="e", padx=(0, 6), pady=3
         )
         ttk.Entry(box, textvariable=self.port_var, width=10).grid(
             row=0, column=1, sticky="w", pady=3
         )
-        ttk.Label(box, text="Токен:").grid(
+        ttk.Label(box, text=tr("Токен:")).grid(
             row=1, column=0, sticky="e", padx=(0, 6), pady=3
         )
         ttk.Entry(box, textvariable=self.token_var, width=34).grid(
             row=1, column=1, sticky="we", pady=3
         )
         ttk.Button(
-            box, text="Новый", width=8, command=self._new_token
+            box, text=tr("Новый"), width=8, command=self._new_token
         ).grid(row=1, column=2, padx=(6, 0), pady=3)
 
         url_frame = ttk.Frame(container)
         url_frame.pack(fill="x", pady=(10, 0))
-        ttk.Label(url_frame, text="Адрес для телефона:").pack(anchor="w")
+        ttk.Label(url_frame, text=tr("Адрес для телефона:")).pack(anchor="w")
         self.url_var = tk.StringVar()
         ttk.Entry(
             url_frame, textvariable=self.url_var, width=52,
             state="readonly",
         ).pack(fill="x", pady=(4, 0))
         ttk.Button(
-            url_frame, text="Скопировать адрес", command=self._copy_url
+            url_frame, text=tr("Скопировать адрес"), command=self._copy_url
         ).pack(anchor="w", pady=(6, 0))
 
         qr_frame = ttk.Labelframe(
-            container, text=" QR-код для телефона ", padding=(10, 8)
+            container, text=tr(" QR-код для телефона "), padding=(10, 8)
         )
         qr_frame.pack(fill="x", pady=(10, 0))
         self.qr_canvas = tk.Canvas(
@@ -11912,14 +11948,14 @@ class PhoneSyncSettingsDialog(tk.Toplevel):
         self.qr_canvas.pack()
         ttk.Label(
             qr_frame,
-            text="Отсканируйте камерой — адрес и токен подставятся в приложении",
+            text=tr("Отсканируйте камерой — адрес и токен подставятся в приложении"),
             style="Hint.TLabel", wraplength=420, justify="center",
         ).pack(pady=(6, 0))
 
         ttk.Label(
             container,
             text=(
-                "Установите phone_qso.apk на телефон и отсканируйте QR-код "
+                tr("Установите phone_qso.apk на телефон и отсканируйте QR-код "
                 "камерой — приложение откроется с уже заполненными адресом "
                 "и токеном. Для iPhone или без APK скопируйте phone_qso.html "
                 "на телефон и введите адрес с токеном один раз вручную.\n\n"
@@ -11928,7 +11964,7 @@ class PhoneSyncSettingsDialog(tk.Toplevel):
                 "примет ADIF и проверит дубликаты. Повторная отправка того же "
                 "файла ничего не дублирует.\n\n"
                 "При первом запуске Windows может спросить разрешение "
-                "брандмауэра — выберите «Частная сеть»."
+                "брандмауэра — выберите «Частная сеть».")
             ),
             style="Hint.TLabel",
             wraplength=460,
@@ -11938,10 +11974,10 @@ class PhoneSyncSettingsDialog(tk.Toplevel):
         footer = ttk.Frame(container)
         footer.pack(fill="x", pady=(12, 0))
         ttk.Button(
-            footer, text="Отмена", command=self.destroy
+            footer, text=tr("Отмена"), command=self.destroy
         ).pack(side="right")
         ttk.Button(
-            footer, text="Сохранить", style="Accent.TButton",
+            footer, text=tr("Сохранить"), style="Accent.TButton",
             command=self._save,
         ).pack(side="right", padx=(0, 8))
 
@@ -11971,7 +12007,7 @@ class PhoneSyncSettingsDialog(tk.Toplevel):
             except ImportError:
                 canvas.create_text(
                     110, 110,
-                    text="QR недоступен\n(pip install segno)",
+                    text=tr("QR недоступен\n(pip install segno)"),
                     fill="#6b7280", justify="center",
                 )
                 return
@@ -12010,13 +12046,13 @@ class PhoneSyncSettingsDialog(tk.Toplevel):
             port = int(self.port_var.get().strip())
         except ValueError:
             messagebox.showerror(
-                "Приём QSO с телефона", "Порт должен быть числом.", parent=self
+                tr("Приём QSO с телефона"), tr("Порт должен быть числом."), parent=self
             )
             return
         if not 1 <= port <= 65535:
             messagebox.showerror(
-                "Приём QSO с телефона",
-                "Порт должен быть от 1 до 65535.", parent=self,
+                tr("Приём QSO с телефона"),
+                tr("Порт должен быть от 1 до 65535."), parent=self,
             )
             return
         token = self.token_var.get().strip()
@@ -12057,7 +12093,7 @@ class MapWindow(tk.Toplevel):
         self._globe_center: tuple[float, float] | None = None
         self._globe_for_qso: object = None
         self.show_all_var = tk.BooleanVar(value=True)
-        self.title("Карта и расстояние")
+        self.title(tr("Карта и расстояние"))
         self.transient(app.root)
         self.minsize(760, 600)
         self.geometry("1000x760")
@@ -12074,35 +12110,35 @@ class MapWindow(tk.Toplevel):
 
         top = ttk.Frame(main)
         top.pack(fill="x")
-        ttk.Label(top, text="Карта", style="Title.TLabel").pack(side="left")
-        ttk.Label(top, text="Проекция:", style="Hint.TLabel").pack(
+        ttk.Label(top, text=tr("Карта"), style="Title.TLabel").pack(side="left")
+        ttk.Label(top, text=tr("Проекция:"), style="Hint.TLabel").pack(
             side="left", padx=(16, 4)
         )
         ttk.Radiobutton(
-            top, text="Азимутальная", value="aeqd",
+            top, text=tr("Азимутальная"), value="aeqd",
             variable=self.projection_var, command=self.redraw,
         ).pack(side="left")
         ttk.Radiobutton(
-            top, text="Мир", value="world",
+            top, text=tr("Мир"), value="world",
             variable=self.projection_var, command=self.redraw,
         ).pack(side="left", padx=(6, 0))
         ttk.Radiobutton(
-            top, text="Шар (3D)", value="globe",
+            top, text=tr("Шар (3D)"), value="globe",
             variable=self.projection_var, command=self.redraw,
         ).pack(side="left", padx=(6, 0))
         ttk.Checkbutton(
-            top, text="Показать все QSO", variable=self.show_all_var,
+            top, text=tr("Показать все QSO"), variable=self.show_all_var,
             command=self.redraw,
         ).pack(side="left", padx=(16, 0))
 
         ttk.Button(
-            top, text="Моя станция…", command=self._edit_station
+            top, text=tr("Моя станция…"), command=self._edit_station
         ).pack(side="right")
         ttk.Button(
-            top, text="В браузере", command=self._open_online
+            top, text=tr("В браузере"), command=self._open_online
         ).pack(side="right", padx=(0, 6))
         ttk.Button(
-            top, text="Обновить", command=self.reload
+            top, text=tr("Обновить"), command=self.reload
         ).pack(side="right", padx=(0, 6))
 
         self.canvas = tk.Canvas(
@@ -12443,24 +12479,24 @@ class MapWindow(tk.Toplevel):
         qso = self.qso
         callsign = (qso.get("callsign") or "").strip()
         my_grid, grid, origin, target = self._points()
-        title = callsign or "Нет выбранного QSO"
+        title = callsign or tr("Нет выбранного QSO")
         qth = (qso.get("qth") or "").strip()
         if callsign and qth:
             title += f" · {qth}"
         self.call_label.configure(text=title)
         self.hint_label.configure(
-            text=f"Локаторы: {my_grid or '—'} → {grid or '—'}"
+            text=f"{tr(KEYS[754])}{my_grid or '—'} → {grid or '—'}"
         )
 
         if origin is None:
             self.distance_label.configure(
-                text="Укажите свой QTH-локатор в «Моя станция…»"
+                text=tr("Укажите свой QTH-локатор в «Моя станция…»")
             )
             self.bearing_label.configure(text="")
             return
         if target is None:
             self.distance_label.configure(
-                text="У корреспондента не указан QTH-локатор"
+                text=tr("У корреспондента не указан QTH-локатор")
             )
             self.bearing_label.configure(text="")
             return
@@ -12469,17 +12505,17 @@ class MapWindow(tk.Toplevel):
         azimuth = bearing_deg(origin[0], origin[1], target[0], target[1])
         reverse = (azimuth + 180) % 360
         self.distance_label.configure(
-            text="Расстояние: " + format_distance_both(km)
+            text=tr("Расстояние: ") + format_distance_both(km)
         )
         self.bearing_label.configure(
             text=(
-                f"Азимут: {azimuth:.0f}° ({compass_point(azimuth)})"
-                f" · обратный: {reverse:.0f}° ({compass_point(reverse)})"
+                f"{tr(KEYS[755])}{azimuth:.0f}° ({compass_point(azimuth)})"
+                f"{tr(KEYS[756])}{reverse:.0f}° ({compass_point(reverse)})"
             )
         )
         self.hint_label.configure(
             text=(
-                f"Локаторы: {my_grid} → {grid}"
+                f"{tr(KEYS[754])}{my_grid} → {grid}"
                 f"   ·   {format_latlon(*target)}"
             )
         )
@@ -12493,9 +12529,9 @@ class MapWindow(tk.Toplevel):
         point = target or origin
         if point is None:
             messagebox.showinfo(
-                "Карта",
-                "Сначала укажите QTH-локатор корреспондента "
-                "или своей станции.",
+                tr("Карта"),
+                tr("Сначала укажите QTH-локатор корреспондента "
+                "или своей станции."),
                 parent=self,
             )
             return
@@ -12701,14 +12737,14 @@ class MapWindow(tk.Toplevel):
             self.canvas.create_text(
                 cx + ring_radius * 0.707 - 3,
                 cy - ring_radius * 0.707,
-                text=f"{km:,}".replace(",", " ") + " км",
+                text=f"{km:,}".replace(",", " ") + tr(" км"),
                 fill=colors["muted"], anchor="e",
                 font=(family, 8),
                 tags=("map_items",),
             )
 
         for index, name in enumerate(
-            ("С", "СВ", "В", "ЮВ", "Ю", "ЮЗ", "З", "СЗ")
+            (tr("С"), tr("СВ"), tr("В"), tr("ЮВ"), tr("Ю"), tr("ЮЗ"), tr("З"), tr("СЗ"))
         ):
             angle = math.radians(index * 45)
             x = cx + (radius - 13) * math.sin(angle)
@@ -12723,8 +12759,8 @@ class MapWindow(tk.Toplevel):
         self.canvas.create_text(
             10, 8, anchor="nw",
             text=(
-                "Азимутальная карта · центр " + (my_grid or "—")
-                + " · внешний круг 20 015 км"
+                tr("Азимутальная карта · центр ") + (my_grid or "—")
+                + tr(" · внешний круг 20 015 км")
             ),
             fill=colors["muted"], font=(family, 9, "bold"),
         )
@@ -12776,7 +12812,7 @@ class MapWindow(tk.Toplevel):
             )
             # Своя станция как маркер
             own_qso = {
-                "callsign": self.app.settings.my_callsign or "Вы",
+                "callsign": self.app.settings.my_callsign or tr("Вы"),
                 "qso_date": "—",
                 "time_on": "—",
                 "band": "—",
@@ -12795,7 +12831,7 @@ class MapWindow(tk.Toplevel):
             })
             self.canvas.create_text(
                 cx + 12, cy + 12, anchor="nw",
-                text=my_grid or "Вы", fill=colors["text"],
+                text=my_grid or tr("Вы"), fill=colors["text"],
                 font=(family, 9, "bold"),
                 tags=("map_items",),
             )
@@ -12815,7 +12851,7 @@ class MapWindow(tk.Toplevel):
             })
             self.canvas.create_text(
                 cx + 10, cy + 10, anchor="nw",
-                text=callsign or "Корреспондент",
+                text=callsign or tr("Корреспондент"),
                 fill=colors["text"], font=(family, 9, "bold"),
                 tags=("map_items",),
             )
@@ -13036,7 +13072,7 @@ class MapWindow(tk.Toplevel):
         )
         canvas.create_text(
             10, 8, anchor="nw",
-            text="Шар (3D) · перетаскивайте мышью для вращения",
+            text=tr("Шар (3D) · перетаскивайте мышью для вращения"),
             fill=colors["muted"], font=(family, 9, "bold"),
             tags=("map_items",),
         )
@@ -13091,14 +13127,14 @@ class MapWindow(tk.Toplevel):
 
         if self._origin is not None:
             own_qso = {
-                "callsign": self.app.settings.my_callsign or "Вы",
+                "callsign": self.app.settings.my_callsign or tr("Вы"),
                 "qso_date": "—", "time_on": "—", "band": "—",
                 "mode": "—", "rst_sent": "—", "rst_recv": "—",
                 "name": "", "qth": "", "grid": my_grid, "country": "",
             }
             mark(
                 self._origin[0], self._origin[1], colors["own"],
-                my_grid or "Вы", qso_data=own_qso,
+                my_grid or tr("Вы"), qso_data=own_qso,
             )
         if self._target is not None:
             mark(
@@ -13215,7 +13251,7 @@ class MapWindow(tk.Toplevel):
                 )
 
         self.canvas.create_text(
-            10, 8, anchor="nw", text="Карта мира",
+            10, 8, anchor="nw", text=tr("Карта мира"),
             fill=colors["muted"], font=(family, 9, "bold"),
         )
         self._draw_world_marks(project, map_width, width)
@@ -13285,7 +13321,7 @@ class MapWindow(tk.Toplevel):
 
         if self._origin is not None:
             own_qso = {
-                "callsign": self.app.settings.my_callsign or "Вы",
+                "callsign": self.app.settings.my_callsign or tr("Вы"),
                 "qso_date": "—",
                 "time_on": "—",
                 "band": "—",
@@ -13299,7 +13335,7 @@ class MapWindow(tk.Toplevel):
             }
             mark(
                 self._origin[0], self._origin[1], colors["own"],
-                my_grid or "Вы",
+                my_grid or tr("Вы"),
                 qso_data=own_qso,
             )
         if self._target is not None:
@@ -13327,17 +13363,17 @@ class StatsWindow(tk.Toplevel):
     """Окно статистики."""
 
     TABS = [
-        ("band", "Диапазоны"),
-        ("mode", "Моды"),
-        ("country", "Страны"),
-        ("year", "По годам"),
-        ("award", "Награды"),
+        ("band", tr("Диапазоны")),
+        ("mode", tr("Моды")),
+        ("country", tr("Страны")),
+        ("year", tr("По годам")),
+        ("award", tr("Награды")),
     ]
 
     def __init__(self, app: RadioLogApp) -> None:
         super().__init__(app.root)
         self.app = app
-        self.title("Статистика журнала")
+        self.title(tr("Статистика журнала"))
         self.transient(app.root)
         self.minsize(640, 560)
         self.geometry("700x650")
@@ -13356,19 +13392,19 @@ class StatsWindow(tk.Toplevel):
         header = ttk.Frame(main)
         header.pack(fill="x")
         ttk.Label(
-            header, text="Статистика журнала", style="Title.TLabel"
+            header, text=tr("Статистика журнала"), style="Title.TLabel"
         ).pack(side="left")
         ttk.Button(
-            header, text="Обновить", command=self.reload
+            header, text=tr("Обновить"), command=self.reload
         ).pack(side="right")
 
-        summary = ttk.Labelframe(main, text=" Обзор ", padding=12)
+        summary = ttk.Labelframe(main, text=tr(" Обзор "), padding=12)
         summary.pack(fill="x", pady=(10, 8))
         cards = [
-            ("qso", "Всего QSO"),
-            ("calls", "Уникальных позывных"),
-            ("countries", "Стран / подтв."),
-            ("period", "Период"),
+            ("qso", tr("Всего QSO")),
+            ("calls", tr("Уникальных позывных")),
+            ("countries", tr("Стран / подтв.")),
+            ("period", tr("Период")),
         ]
         for index, (key, caption) in enumerate(cards):
             row, column = divmod(index, 2)
@@ -13395,18 +13431,18 @@ class StatsWindow(tk.Toplevel):
         notebook = ttk.Notebook(main)
         notebook.pack(fill="both", expand=True)
         columns = [
-            ("name", "Значение", 240),
+            ("name", tr("Значение"), 240),
             ("count", "QSO", 90),
-            ("share", "Доля", 90),
+            ("share", tr("Доля"), 90),
         ]
         for key, title in self.TABS:
             frame = ttk.Frame(notebook)
             notebook.add(frame, text=title)
             if key == "award":
                 tab_columns = [
-                    ("name", "Награда", 240),
-                    ("worked", "Сработано", 110),
-                    ("confirmed", "Подтверждено", 120),
+                    ("name", tr("Награда"), 240),
+                    ("worked", tr("Сработано"), 110),
+                    ("confirmed", tr("Подтверждено"), 120),
                 ]
             else:
                 tab_columns = columns
@@ -13449,7 +13485,7 @@ class StatsWindow(tk.Toplevel):
                 f"{stats['first_date']} — {stats['last_date']}"
             )
         else:
-            self.summary_vars["period"].set("нет данных")
+            self.summary_vars["period"].set(tr("нет данных"))
 
         self._fill("band", stats["by_band"], total)
         self._fill("mode", stats["by_mode"], total)
@@ -13488,14 +13524,14 @@ class ClusterPanel(ttk.Labelframe):
 
     COLUMNS = [
         ("time", "UTC", 44, "center"),
-        ("callsign", "Позывной", 80, "w"),
-        ("freq", "МГц", 56, "center"),
-        ("band", "Диап.", 46, "center"),
-        ("status", "Статус", 120, "w"),
+        ("callsign", tr("Позывной"), 80, "w"),
+        ("freq", tr("МГц"), 56, "center"),
+        ("band", tr("Диап."), 46, "center"),
+        ("status", tr("Статус"), 120, "w"),
     ]
 
     def __init__(self, master: tk.Misc, app: "RadioLogApp") -> None:
-        super().__init__(master, text=" DX-кластер ", padding=(6, 6))
+        super().__init__(master, text=tr(" DX-кластер "), padding=(6, 6))
         self.app = app
         self._rows: dict[str, tuple[ClusterSpot, dict]] = {}
         self._job: str | None = None
@@ -13513,11 +13549,11 @@ class ClusterPanel(ttk.Labelframe):
         filters = ttk.Frame(self)
         filters.pack(fill="x")
         filters.columnconfigure(1, weight=1)
-        ttk.Label(filters, text="Диап.:").grid(row=0, column=0, sticky="e")
-        values = [CLUSTER_BAND_LABEL, ALL, *BAND_NAMES]
+        ttk.Label(filters, text=tr("Диап.:")).grid(row=0, column=0, sticky="e")
+        values = [tr(CLUSTER_BAND_LABEL), tr(ALL), *BAND_NAMES]
         stored = (self.app.settings.cluster_band or "").strip().upper()
         initial = (
-            CLUSTER_BAND_LABEL if not stored or stored == CLUSTER_BAND_AUTO
+            tr(CLUSTER_BAND_LABEL) if not stored or stored == CLUSTER_BAND_AUTO
             else stored if stored in BAND_NAMES else ALL
         )
         self.band_var = tk.StringVar(value=initial)
@@ -13528,7 +13564,7 @@ class ClusterPanel(ttk.Labelframe):
         band_combo.grid(row=0, column=1, sticky="we", padx=(4, 4))
         band_combo.bind("<<ComboboxSelected>>", self._on_filter_change)
         ttk.Button(
-            filters, text="Обновить", command=self.reload
+            filters, text=tr("Обновить"), command=self.reload
         ).grid(row=0, column=2, sticky="e")
 
         self.only_needed_var = tk.BooleanVar(
@@ -13543,9 +13579,9 @@ class ClusterPanel(ttk.Labelframe):
         checks = ttk.Frame(filters)
         checks.grid(row=1, column=0, columnspan=3, sticky="w", pady=(4, 0))
         for text, var in (
-            ("Нужные", self.only_needed_var),
-            ("Только DX", self.only_dx_var),
-            ("Скрыть свои", self.hide_own_var),
+            (tr("Нужные"), self.only_needed_var),
+            (tr("Только DX"), self.only_dx_var),
+            (tr("Скрыть свои"), self.hide_own_var),
         ):
             ttk.Checkbutton(
                 checks, text=text, variable=var,
@@ -13598,7 +13634,7 @@ class ClusterPanel(ttk.Labelframe):
         actions = ttk.Frame(self)
         actions.pack(fill="x", pady=(4, 0))
         ttk.Button(
-            actions, text="В форму QSO", style="Accent.TButton",
+            actions, text=tr("В форму QSO"), style="Accent.TButton",
             command=self.apply_selected,
         ).pack(side="left", fill="x", expand=True)
         ttk.Button(
@@ -13609,11 +13645,11 @@ class ClusterPanel(ttk.Labelframe):
         actions2 = ttk.Frame(self)
         actions2.pack(fill="x")
         self.toggle_button = ttk.Button(
-            actions2, text="Включить кластер", command=self._toggle_cluster
+            actions2, text=tr("Включить кластер"), command=self._toggle_cluster
         )
         self.toggle_button.pack(side="left", fill="x", expand=True)
         ttk.Button(
-            actions2, text="Настройки…",
+            actions2, text=tr("Настройки…"),
             command=self.app.show_cluster_settings,
         ).pack(side="left", fill="x", expand=True, padx=(4, 0))
 
@@ -13634,7 +13670,7 @@ class ClusterPanel(ttk.Labelframe):
             self.detail_var.set("")
             return
         spot, info = pair
-        parts = [f"от {spot.spotter}" if spot.spotter else ""]
+        parts = [f"{tr(KEYS[698])}{spot.spotter}" if spot.spotter else ""]
         if spot.mode:
             parts.append(spot.mode)
         if info["geo"]:
@@ -13647,7 +13683,7 @@ class ClusterPanel(ttk.Labelframe):
         settings = self.app.settings
         value = self.band_var.get()
         settings.cluster_band = (
-            CLUSTER_BAND_AUTO if value == CLUSTER_BAND_LABEL
+            CLUSTER_BAND_AUTO if tr_reverse(value) == CLUSTER_BAND_LABEL
             else "" if value == ALL else value
         )
         settings.cluster_only_needed = bool(self.only_needed_var.get())
@@ -13663,7 +13699,7 @@ class ClusterPanel(ttk.Labelframe):
         value = self.band_var.get()
         if value == ALL:
             return ""
-        if value != CLUSTER_BAND_LABEL:
+        if tr_reverse(value) != CLUSTER_BAND_LABEL:
             return value
         form = getattr(self.app, "qso_form", None)
         if form is not None:
@@ -13724,13 +13760,13 @@ class ClusterPanel(ttk.Labelframe):
             self.tree.selection_set(selected[0])
         active = self.app.cluster.active
         self.toggle_button.configure(
-            text="Выключить кластер" if active else "Включить кластер"
+            text=tr("Выключить кластер") if active else tr("Включить кластер")
         )
         status = (
-            f"{self.app.cluster.status_text} · показано {len(rows)} из {len(spots)}"
+            f"{self.app.cluster.status_text}{tr(KEYS[757])}{len(rows)}{tr(KEYS[690])}{len(spots)}"
         )
         if not active:
-            status += " (нажмите «Включить кластер»)"
+            status += tr(" (нажмите «Включить кластер»)")
         self.status_var.set(status)
         self._on_select()
 
@@ -13760,8 +13796,8 @@ class ClusterPanel(ttk.Labelframe):
         if spot.mode in MODES:
             form.vars["mode"].set(spot.mode)
         form._set_status(
-            f"Кластер: {spot.callsign} · "
-            f"{format_freq(spot.freq)} МГц · {spot.band}"
+            f"{tr(KEYS[648])}{spot.callsign} · "
+            f"{format_freq(spot.freq)}{tr(KEYS[680])}{spot.band}"
             + (" · QSY" if qsy else "")
         )
         self.app.root.lift()
@@ -13786,7 +13822,7 @@ class ClusterWindow(tk.Toplevel):
     def __init__(self, app: "RadioLogApp") -> None:
         super().__init__(app.root)
         self.app = app
-        self.title("DX-кластер")
+        self.title(tr("DX-кластер"))
         self.transient(app.root)
         self.minsize(420, 400)
         self.geometry("440x600")
@@ -13816,7 +13852,7 @@ class GuideWindow(tk.Toplevel):
         self.app = app
         self.palette = app.palette
         self._dark = bool(getattr(app.root, "dark_theme", True))
-        self.title(f"Краткое руководство — {APP_NAME}")
+        self.title(f"{tr(KEYS[758])}{tr(APP_NAME)}")
         self.transient(app.root)
         self.minsize(560, 480)
         self.geometry("760x680")
@@ -13836,9 +13872,9 @@ class GuideWindow(tk.Toplevel):
         header = ttk.Frame(main)
         header.pack(fill="x")
         ttk.Label(
-            header, text="Краткое руководство", style="Title.TLabel"
+            header, text=tr("Краткое руководство"), style="Title.TLabel"
         ).pack(side="left")
-        ttk.Label(header, text=APP_NAME, style="Hint.TLabel").pack(
+        ttk.Label(header, text=tr(APP_NAME), style="Hint.TLabel").pack(
             side="right"
         )
 
@@ -13870,10 +13906,10 @@ class GuideWindow(tk.Toplevel):
         buttons = ttk.Frame(main)
         buttons.pack(fill="x")
         ttk.Label(
-            buttons, text="Esc — закрыть", style="Hint.TLabel"
+            buttons, text=tr("Esc — закрыть"), style="Hint.TLabel"
         ).pack(side="left")
         ttk.Button(
-            buttons, text="Закрыть", command=self.destroy
+            buttons, text=tr("Закрыть"), command=self.destroy
         ).pack(side="right")
 
     def _configure_tags(self) -> None:
@@ -13908,529 +13944,529 @@ class GuideWindow(tk.Toplevel):
         def bullet(value: str) -> None:
             text.insert("end", "•  " + value + "\n", "bullet")
 
-        text.insert("end", f"{APP_NAME} — журнал радиосвязей\n", "h1")
+        text.insert("end", f"{tr(APP_NAME)}{tr(KEYS[759])}", "h1")
         text.insert(
             "end",
-            f"Версия {APP_VERSION}. Краткое руководство: всё, что нужно "
-            "для повседневной работы.\n",
+            f"{tr(KEYS[760])}{APP_VERSION}{tr(KEYS[761])}"
+            + tr("для повседневной работы.\n"),
             "muted",
         )
 
-        heading("1. Окно журнала")
+        heading(tr("1. Окно журнала"))
         bullet(
-            "Слева — форма нового QSO, в центре — таблица связей, "
-            "справа — информация о выбранной записи и панель «DX-кластер»."
+            tr("Слева — форма нового QSO, в центре — таблица связей, "
+            "справа — информация о выбранной записи и панель «DX-кластер».")
         )
         bullet(
-            "Ширину панелей можно менять, перетаскивая разделители."
+            tr("Ширину панелей можно менять, перетаскивая разделители.")
         )
 
-        heading("2. Новая связь")
+        heading(tr("2. Новая связь"))
         bullet(
-            "Заполните позывной, дату и время UTC, диапазон, частоту и моду. "
-            "Частота подставляется автоматически при выборе диапазона."
+            tr("Заполните позывной, дату и время UTC, диапазон, частоту и моду. "
+            "Частота подставляется автоматически при выборе диапазона.")
         )
         bullet(
-            "Кнопка «Найти» ищет имя, QTH, локатор и страну по позывному. "
-            "Источники настраиваются в меню «Инструменты»."
+            tr("Кнопка «Найти» ищет имя, QTH, локатор и страну по позывному. "
+            "Источники настраиваются в меню «Инструменты».")
         )
         bullet(
-            "Под полем позывного сразу видно: «Новый позывной» или "
+            tr("Под полем позывного сразу видно: «Новый позывной» или "
             "«Работано: N QSO» с датой последней связи. Если страна, квадрат "
             "локатора, диапазон, мода или код награды ещё не были в журнале, "
-            "они перечислены отдельно."
+            "они перечислены отдельно.")
         )
         bullet(
-            "Примеры подписи: «Новый позывной · новая страна · новый квадрат», "
+            tr("Примеры подписи: «Новый позывной · новая страна · новый квадрат», "
             "«Работано: 3 QSO · последнее 2026-11-01 (как R1ABC) · новый "
-            "диапазон, новая мода». Если всё уже было, добавляется «всё уже было»."
+            "диапазон, новая мода». Если всё уже было, добавляется «всё уже было».")
         )
         bullet(
-            "С включённым UDP-приёмом («Инструменты» → «Настройки UDP…») "
+            tr("С включённым UDP-приёмом («Инструменты» → «Настройки UDP…») "
             "декод WSJT-X/JTDX подставляет позывной и локатор, а «Log QSO» "
-            "сам добавляет связь в журнал с проверкой дубликатов (см. раздел 15)."
+            "сам добавляет связь в журнал с проверкой дубликатов (см. раздел 15).")
         )
         bullet(
-            "В полях «RST передан» и «RST принят» по умолчанию стоит 59. "
-            "Значение можно заменить, например на 599 или 57."
+            tr("В полях «RST передан» и «RST принят» по умолчанию стоит 59. "
+            "Значение можно заменить, например на 599 или 57.")
         )
         bullet(
-            "Кнопка «Из …» (например, «Из G90», «Из FT-450» или «Из uSDX») "
-            "берёт частоту, диапазон и моду с подключённого трансивера."
+            tr("Кнопка «Из …» (например, «Из G90», «Из FT-450» или «Из uSDX») "
+            "берёт частоту, диапазон и моду с подключённого трансивера.")
         )
         bullet(
-            "Нажмите Enter или «Сохранить QSO». В поле комментария сохраняет "
-            "Ctrl+Enter."
+            tr("Нажмите Enter или «Сохранить QSO». В поле комментария сохраняет "
+            "Ctrl+Enter.")
         )
         bullet(
-            "После сохранения поля корреспондента очищаются, а диапазон, "
-            "частота и мода остаются для следующей связи."
+            tr("После сохранения поля корреспондента очищаются, а диапазон, "
+            "частота и мода остаются для следующей связи.")
         )
         bullet(
-            "Время связи фиксируется автоматически в момент сохранения "
-            "(UTC). Часы в форме идут в реальном времени."
+            tr("Время связи фиксируется автоматически в момент сохранения "
+            "(UTC). Часы в форме идут в реальном времени.")
         )
         bullet(
-            "«Инструменты» → «Моя станция…» задаёт позывной, QTH, локатор, "
+            tr("«Инструменты» → «Моя станция…» задаёт позывной, QTH, локатор, "
             "мощность и аппаратуру активного профиля. Позывной подставляется "
-            "в новые QSO автоматически (см. раздел 13)."
+            "в новые QSO автоматически (см. раздел 13).")
         )
 
-        heading("3. Просмотр и редактирование")
+        heading(tr("3. Просмотр и редактирование"))
         bullet(
-            "Выберите строку в таблице — справа появятся подробности, число "
+            tr("Выберите строку в таблице — справа появятся подробности, число "
             "связей с этим позывным и список последних связей с датой, "
-            "временем, диапазоном и модой."
+            "временем, диапазоном и модой.")
         )
         bullet(
-            "Двойной щелчок по строке или кнопка «Изменить» открывает запись "
-            "в отдельном окне."
+            tr("Двойной щелчок по строке или кнопка «Изменить» открывает запись "
+            "в отдельном окне.")
         )
         bullet(
-            "Кнопка «Удалить» или клавиша Delete удаляет выбранные связи."
+            tr("Кнопка «Удалить» или клавиша Delete удаляет выбранные связи.")
         )
         bullet(
-            "Если в «Инструменты» → «Моя станция…» указан ваш QTH-локатор, "
-            "справа показываются расстояние и азимут до корреспондента."
+            tr("Если в «Инструменты» → «Моя станция…» указан ваш QTH-локатор, "
+            "справа показываются расстояние и азимут до корреспондента.")
         )
         bullet(
-            "Кнопка «Карта» на панели инструментов или Ctrl+M открывает "
+            tr("Кнопка «Карта» на панели инструментов или Ctrl+M открывает "
             "карту с выбранным QSO: расстояние в километрах и милях, "
             "прямой и обратный азимут, линия кратчайшего пути и все "
-            "отмеченные связи. Проекцию можно переключить на «Мир»."
+            "отмеченные связи. Проекцию можно переключить на «Мир».")
         )
 
-        heading("4. Поиск, фильтры и сортировка")
+        heading(tr("4. Поиск, фильтры и сортировка"))
         bullet(
-            "Поле «Поиск» ищет по позывному, имени, QTH, стране, локатору "
-            "и комментарию."
+            tr("Поле «Поиск» ищет по позывному, имени, QTH, стране, локатору "
+            "и комментарию.")
         )
         bullet(
-            "Фильтры по диапазону, моде и датам. Даты вводятся в формате "
-            "ГГГГ-ММ-ДД."
+            tr("Фильтры по диапазону, моде и датам. Даты вводятся в формате "
+            "ГГГГ-ММ-ДД.")
         )
         bullet(
-            "Кнопка «Сбросить» очищает фильтры. Щелчок по заголовку столбца "
-            "сортирует таблицу."
+            tr("Кнопка «Сбросить» очищает фильтры. Щелчок по заголовку столбца "
+            "сортирует таблицу.")
         )
 
-        heading("5. Трансивер по CAT (Xiegu, Yaesu и uSDX)")
+        heading(tr("5. Трансивер по CAT (Xiegu, Yaesu и uSDX)"))
         bullet(
-            "Поддерживаются Xiegu G90 / X6100 / X6200 (CI-V), "
+            tr("Поддерживаются Xiegu G90 / X6100 / X6200 (CI-V), "
             "Yaesu FT-450/FT-450D и FT-710 (текстовый CAT), "
             "Yaesu FT-1000MP Mark-V, FT-600 и FT-850/FT-890 "
             "(двоичный CAT), а также uSDX / uSDX+ "
-            "(Kenwood-совместимый CAT)."
+            "(Kenwood-совместимый CAT).")
         )
         bullet(
-            "«Инструменты» → «Настройки трансивера (CAT)…» — выберите модель "
-            "и COM-порт. Кнопка «Определить порт» ищет трансивер автоматически."
+            tr("«Инструменты» → «Настройки трансивера (CAT)…» — выберите модель "
+            "и COM-порт. Кнопка «Определить порт» ищет трансивер автоматически.")
         )
         bullet(
-            "«Инструменты» → «Подключить …» — частота, мода и S-метр "
+            tr("«Инструменты» → «Подключить …» — частота, мода и S-метр "
             "появятся в строке состояния, а диапазон, частота и мода "
-            "автоматически подставятся в форму QSO."
+            "автоматически подставятся в форму QSO.")
         )
         bullet(
-            "Пока поле позывного пустое, форма следит за настройкой "
-            "трансивера. Кнопка «Из …» остаётся для ручной подстановки."
+            tr("Пока поле позывного пустое, форма следит за настройкой "
+            "трансивера. Кнопка «Из …» остаётся для ручной подстановки.")
         )
         bullet(
-            "Если порт занят другой программой, отключите трансивер и "
+            tr("Если порт занят другой программой, отключите трансивер и "
             "подключите снова. Для Yaesu кабель — 8N2 (два стоп-бита), "
             "по умолчанию 4800 бод; для uSDX — 8N1, по умолчанию 9600 "
-            "(скорость должна совпадать с прошивкой)."
+            "(скорость должна совпадать с прошивкой).")
         )
 
-        heading("6. Импорт и экспорт")
+        heading(tr("6. Импорт и экспорт"))
         bullet(
-            "«Файл» → «Импорт ADIF…» — загрузить связи из другого логгера."
+            tr("«Файл» → «Импорт ADIF…» — загрузить связи из другого логгера.")
         )
         bullet(
-            "«Файл» → «Экспорт в ADIF…» — сохранить весь журнал."
+            tr("«Файл» → «Экспорт в ADIF…» — сохранить весь журнал.")
         )
         bullet(
-            "«Файл» → «Экспорт в CSV…» — сохранить текущую выборку для Excel."
-        )
-
-        heading("7. Оформление")
-        bullet(
-            "«Вид» → «Тёмная», «Светлая», «Nord», «Dracula», «Gruvbox», "
-            "«Solarized» или «Светлая (прежняя)»."
-        )
-        bullet(
-            "Ctrl+D переключает темы по кругу. Выбор запоминается."
+            tr("«Файл» → «Экспорт в CSV…» — сохранить текущую выборку для Excel.")
         )
 
-        heading("8. Горячие клавиши")
-        bullet("Ctrl+N — форма нового QSO; Ctrl+E — изменить запись.")
-        bullet("Delete — удалить; Ctrl+F — поиск; F5 — обновить.")
-        bullet("Ctrl+T — статистика; Ctrl+M — карта; F1 — руководство.")
+        heading(tr("7. Оформление"))
         bullet(
-            "Ctrl+I — импорт ADIF; Ctrl+Shift+E — экспорт ADIF; "
-            "Ctrl+Shift+C — экспорт CSV."
-        )
-        bullet("Ctrl+D — следующая тема; Ctrl+K — панель DX-кластера.")
-
-        heading("9. Данные и резервная копия")
-        bullet(
-            "Журнал хранится в файле radio_log.db рядом с программой или exe."
+            tr("«Вид» → «Тёмная», «Светлая», «Nord», «Dracula», «Gruvbox», "
+            "«Solarized» или «Светлая (прежняя)».")
         )
         bullet(
-            "При закрытии программа сама создаёт копию базы в папке backups "
-            "рядом с radio_log.db. Хранятся последние 10 копий."
-        )
-        bullet(
-            "Копию можно сделать в любой момент: «Файл» → «Резервная копия "
-            "базы…»."
-        )
-        bullet(
-            "Настройки поиска и CAT — в %APPDATA%\\RadioLog\\settings.json."
+            tr("Ctrl+D переключает темы по кругу. Выбор запоминается.")
         )
 
-        heading("10. QSL-карточки")
+        heading(tr("8. Горячие клавиши"))
+        bullet(tr("Ctrl+N — форма нового QSO; Ctrl+E — изменить запись."))
+        bullet(tr("Delete — удалить; Ctrl+F — поиск; F5 — обновить."))
+        bullet(tr("Ctrl+T — статистика; Ctrl+M — карта; F1 — руководство."))
         bullet(
-            "Отметки QSL ставятся в окне редактирования: двойной щелчок "
-            "по строке журнала."
+            tr("Ctrl+I — импорт ADIF; Ctrl+Shift+E — экспорт ADIF; "
+            "Ctrl+Shift+C — экспорт CSV.")
+        )
+        bullet(tr("Ctrl+D — следующая тема; Ctrl+K — панель DX-кластера."))
+
+        heading(tr("9. Данные и резервная копия"))
+        bullet(
+            tr("Журнал хранится в файле radio_log.db рядом с программой или exe.")
         )
         bullet(
-            "Поставьте «Отправлена» и/или «Получена» — дата подставится "
-            "автоматически, её можно изменить."
+            tr("При закрытии программа сама создаёт копию базы в папке backups "
+            "рядом с radio_log.db. Хранятся последние 10 копий.")
         )
         bullet(
-            "Способ: «Бумага», «LoTW» или «eQSL». Он сохраняется "
-            "и экспортируется в ADIF."
+            tr("Копию можно сделать в любой момент: «Файл» → «Резервная копия "
+            "базы…».")
         )
         bullet(
-            "Фильтр «QSL» на панели инструментов: «Ожидают ответа», "
-            "«Получены», «Не отправлены»."
-        )
-        bullet(
-            "В таблице столбец QSL: → — карточка отправлена, "
-            "✓ — ответ получен."
+            tr("Настройки поиска и CAT — в %APPDATA%\\RadioLog\\settings.json.")
         )
 
-        heading("11. Награды и прогресс")
+        heading(tr("10. QSL-карточки"))
         bullet(
-            "Поле «Награды» в форме QSO принимает коды через запятую: "
-            "RDA: MO-01, RAFA: RA-03, IOTA: EU-001, WFF: RFF-1234."
+            tr("Отметки QSL ставятся в окне редактирования: двойной щелчок "
+            "по строке журнала.")
         )
         bullet(
-            "Меню «Журнал» → «Статистика» — вкладка «Награды»: "
+            tr("Поставьте «Отправлена» и/или «Получена» — дата подставится "
+            "автоматически, её можно изменить.")
+        )
+        bullet(
+            tr("Способ: «Бумага», «LoTW» или «eQSL». Он сохраняется "
+            "и экспортируется в ADIF.")
+        )
+        bullet(
+            tr("Фильтр «QSL» на панели инструментов: «Ожидают ответа», "
+            "«Получены», «Не отправлены».")
+        )
+        bullet(
+            tr("В таблице столбец QSL: → — карточка отправлена, "
+            "✓ — ответ получен.")
+        )
+
+        heading(tr("11. Награды и прогресс"))
+        bullet(
+            tr("Поле «Награды» в форме QSO принимает коды через запятую: "
+            "RDA: MO-01, RAFA: RA-03, IOTA: EU-001, WFF: RFF-1234.")
+        )
+        bullet(
+            tr("Меню «Журнал» → «Статистика» — вкладка «Награды»: "
             "для DXCC, RDA, RAFA, IOTA, WFF и квадратов локатора "
-            "показано «Сработано» и «Подтверждено»."
+            "показано «Сработано» и «Подтверждено».")
         )
         bullet(
-            "Подтверждённой считается связь, у которой отмечена "
-            "полученная QSL."
+            tr("Подтверждённой считается связь, у которой отмечена "
+            "полученная QSL.")
         )
         bullet(
-            "DXCC считается по странам, квадраты — по первым четырём "
-            "знакам QTH-локатора."
+            tr("DXCC считается по странам, квадраты — по первым четырём "
+            "знакам QTH-локатора.")
         )
 
-        heading("12. Профили станции (новое)")
+        heading(tr("12. Профили станции (новое)"))
         bullet(
-            "«Инструменты» → «Профили станции…» открывает менеджер: можно "
+            tr("«Инструменты» → «Профили станции…» открывает менеджер: можно "
             "добавить профиль из текущих полей, изменить, активировать или "
-            "удалить его."
+            "удалить его.")
         )
         bullet(
-            "Выпадающий список профилей на панели инструментов переключает "
-            "активный профиль одним щелчком."
+            tr("Выпадающий список профилей на панели инструментов переключает "
+            "активный профиль одним щелчком.")
         )
         bullet(
-            "Активный профиль подставляет свой позывной в поле «Оператор» "
-            "новых QSO и используется при отправке в HamLog.online."
+            tr("Активный профиль подставляет свой позывной в поле «Оператор» "
+            "новых QSO и используется при отправке в HamLog.online.")
         )
         bullet(
-            "В профиле хранятся позывной, QTH, локатор, мощность, аппаратура "
+            tr("В профиле хранятся позывной, QTH, локатор, мощность, аппаратура "
             "и API-ключ HamLog — это удобно, если вы работаете с нескольких "
-            "позывных."
+            "позывных.")
         )
         bullet(
-            "Удаление: в менеджере выберите профиль и нажмите «Удалить» "
+            tr("Удаление: в менеджере выберите профиль и нажмите «Удалить» "
             "или клавишу Delete; можно удалить и единственный профиль. "
-            "То же доступно правым щелчком по списку профилей на панели."
+            "То же доступно правым щелчком по списку профилей на панели.")
         )
 
-        heading("13. Отправка QSO в HamLog.online (новое)")
+        heading(tr("13. Отправка QSO в HamLog.online (новое)"))
         bullet(
-            "Войдите на hamlog.online через WWPass и откройте страницу агента "
-            "(кнопка «Получить ключ…» в настройках поиска позывных)."
+            tr("Войдите на hamlog.online через WWPass и откройте страницу агента "
+            "(кнопка «Получить ключ…» в настройках поиска позывных).")
         )
         bullet(
-            "Сайт выдаёт ключ ссылкой hamlogagent://setapikey?apikey=… "
+            tr("Сайт выдаёт ключ ссылкой hamlogagent://setapikey?apikey=… "
             "Вставьте эту ссылку целиком в поле API-ключа — журнал сам "
             "достанёт значение. Если официальный HAMLOG Agent уже установлен, "
-            "нажмите «Взять ключ из агента»."
+            "нажмите «Взять ключ из агента».")
         )
         bullet(
-            "«Проверить ключ» показывает, что ключ принят: позывной и срок "
-            "действия. После этого сохраните настройки."
+            tr("«Проверить ключ» показывает, что ключ принят: позывной и срок "
+            "действия. После этого сохраните настройки.")
         )
         bullet(
-            "«Файл» → «Отправить в HamLog.online…» или кнопка «В HamLog» на "
-            "панели отправляет выбранные QSO; если ничего не выбрано — весь журнал."
+            tr("«Файл» → «Отправить в HamLog.online…» или кнопка «В HamLog» на "
+            "панели отправляет выбранные QSO; если ничего не выбрано — весь журнал.")
         )
         bullet(
-            "Отправка идёт в фоне пакетами по 50 записей. В ADIF "
-            "добавляются STATION_CALLSIGN и MY_GRIDSQUARE из активного профиля."
+            tr("Отправка идёт в фоне пакетами по 50 записей. В ADIF "
+            "добавляются STATION_CALLSIGN и MY_GRIDSQUARE из активного профиля.")
         )
         bullet(
-            "QSO без позывного, даты, времени, моды и диапазона пропускаются. "
-            "В конце показывается отчёт: принято / пропущено."
+            tr("QSO без позывного, даты, времени, моды и диапазона пропускаются. "
+            "В конце показывается отчёт: принято / пропущено.")
         )
 
-        heading("14. WSJT-X / JTDX по UDP (новое)")
+        heading(tr("14. WSJT-X / JTDX по UDP (новое)"))
         bullet(
-            "Журнал умеет слушать UDP-пакеты WSJT-X и JTDX. Декод подставляет "
+            tr("Журнал умеет слушать UDP-пакеты WSJT-X и JTDX. Декод подставляет "
             "в форму позывной, локатор, частоту, диапазон и моду, а пакет "
             "«Log QSO» сразу добавляет связь в базу — переключаться между "
-            "программами и перепечатывать позывные не нужно."
+            "программами и перепечатывать позывные не нужно.")
         )
         bullet(
-            "Шаг 1. В журнале откройте «Инструменты» → «Настройки UDP…», "
+            tr("Шаг 1. В журнале откройте «Инструменты» → «Настройки UDP…», "
             "поставьте галочку «Слушать WSJT-X / JTDX по UDP» и нажмите "
             "«Сохранить». Адрес 127.0.0.1 и порт 2237 — значения по умолчанию, "
-            "их можно изменить. Там же есть галочка автосохранения."
+            "их можно изменить. Там же есть галочка автосохранения.")
         )
         bullet(
-            "Шаг 2. В JTDX откройте настройки, раздел UDP/дополнительные "
+            tr("Шаг 2. В JTDX откройте настройки, раздел UDP/дополнительные "
             "параметры и включите отправку UDP-пакетов на адрес 127.0.0.1, "
             "порт 2237. Названия пунктов немного отличаются в разных версиях "
-            "JTDX; после изменения настройки перезапустите программу."
+            "JTDX; после изменения настройки перезапустите программу.")
         )
         bullet(
-            "Шаг 2 для WSJT-X: File → Settings → Advanced → UDP Server, "
+            tr("Шаг 2 для WSJT-X: File → Settings → Advanced → UDP Server, "
             "включите «Accept UDP requests», укажите 127.0.0.1 и порт 2237, "
-            "нажмите OK и при необходимости перезапустите WSJT-X."
+            "нажмите OK и при необходимости перезапустите WSJT-X.")
         )
         bullet(
-            "Шаг 3. Проверьте правую часть строки состояния журнала: должно "
+            tr("Шаг 3. Проверьте правую часть строки состояния журнала: должно "
             "быть «UDP: 127.0.0.1:2237 · приём». Надпись «UDP: выключен» "
             "означает, что галочка в настройках журнала снята; сообщение "
             "«не удалось открыть порт» — порт уже занят другой копией журнала "
-            "или другой программой."
+            "или другой программой.")
         )
         bullet(
-            "Если снять галочку «Добавлять QSO в журнал после Log QSO», "
+            tr("Если снять галочку «Добавлять QSO в журнал после Log QSO», "
             "декоды по-прежнему будут подставляться в форму, но сохранять "
-            "связи вы будете сами кнопкой «Сохранить QSO»."
+            "связи вы будете сами кнопкой «Сохранить QSO».")
         )
         bullet(
-            "Повторные пакеты не создают дубликаты: проверка идёт по позывному, "
+            tr("Повторные пакеты не создают дубликаты: проверка идёт по позывному, "
             "дате, времени, диапазону и моде. Импорт из .adi файла JTDX "
-            "(кнопка «JTDX») остаётся запасным путём."
+            "(кнопка «JTDX») остаётся запасным путём.")
         )
         bullet(
-            "Если вы уже начали набирать позывной вручную, декод его не "
-            "перезаписывает — завершите ввод и сохраните QSO обычным способом."
+            tr("Если вы уже начали набирать позывной вручную, декод его не "
+            "перезаписывает — завершите ввод и сохраните QSO обычным способом.")
         )
 
-        heading("15. Что изменилось в последних версиях")
+        heading(tr("15. Что изменилось в последних версиях"))
         bullet(
-            "Подсказка под полем позывного: «новый / работан» с числом QSO, "
+            tr("Подсказка под полем позывного: «новый / работан» с числом QSO, "
             "датой последней связи и метками новых стран, квадратов, "
-            "диапазонов, мод и наград."
+            "диапазонов, мод и наград.")
         )
         bullet(
-            "Приём QSO по UDP от WSJT-X/JTDX: декод подставляет данные в форму, "
-            "пакет Log QSO сохраняет связь с проверкой дубликатов."
+            tr("Приём QSO по UDP от WSJT-X/JTDX: декод подставляет данные в форму, "
+            "пакет Log QSO сохраняет связь с проверкой дубликатов.")
         )
         bullet(
-            "Полевой журнал на телефоне: офлайн-очередь QSO и передача ADIF "
+            tr("Полевой журнал на телефоне: офлайн-очередь QSO и передача ADIF "
             "в домашний журнал по локальной Wi-Fi сети; APK с иконкой из app.ico "
-            "и QR-код для быстрой настройки адреса и токена."
+            "и QR-код для быстрой настройки адреса и токена.")
         )
         bullet(
-            "Добавлены профили станции и отправка QSO в HamLog.online "
-            "через официальный API агента."
+            tr("Добавлены профили станции и отправка QSO в HamLog.online "
+            "через официальный API агента.")
         )
         bullet(
-            "Поддерживается импорт API-ключа из реестра HAMLOG Agent и вставка "
-            "ссылки hamlogagent://setapikey?apikey=… целиком."
+            tr("Поддерживается импорт API-ключа из реестра HAMLOG Agent и вставка "
+            "ссылки hamlogagent://setapikey?apikey=… целиком.")
         )
         bullet(
-            "Подсистема записи голоса и воспроизведения в эфир полностью "
-            "удалена — журнал снова сосредоточен на учёте QSO."
+            tr("Подсистема записи голоса и воспроизведения в эфир полностью "
+            "удалена — журнал снова сосредоточен на учёте QSO.")
         )
         bullet(
-            "Улучшена отладка CAT: исправлены коды мод FT-850/FT-890 и снятие "
-            "линий управления портом при закрытии."
+            tr("Улучшена отладка CAT: исправлены коды мод FT-850/FT-890 и снятие "
+            "линий управления портом при закрытии.")
         )
         bullet(
-            "Версия 2.19.2: прогноз прохождения КВ/УКВ по 85 регионам России, "
+            tr("Версия 2.19.2: прогноз прохождения КВ/УКВ по 85 регионам России, "
             "связанный с журналом, и проекция «Шар (3D)» в окне карты "
-            "(см. разделы 17–18)."
+            "(см. разделы 17–18).")
         )
         bullet(
-            "Версия 2.20.0: панель DX-кластера справа от «Информация о QSO» "
+            tr("Версия 2.20.0: панель DX-кластера справа от «Информация о QSO» "
             "с персональным входом по позывному, удаление профилей станции "
-            "(см. разделы 12 и 19)."
+            "(см. разделы 12 и 19).")
         )
 
-        heading("16. Полевые QSO с телефона по Wi-Fi (новое)")
+        heading(tr("16. Полевые QSO с телефона по Wi-Fi (новое)"))
         bullet(
-            "Для Android проще всего установить файл phone_qso.apk из папки "
+            tr("Для Android проще всего установить файл phone_qso.apk из папки "
             "журнала — это та же форма в отдельном приложении со своей иконкой "
             "(сгенерированной из app.ico). Разрешите установку из неизвестных "
             "источников и откройте APK. Если приложение уже установлено, просто "
-            "откройте новый APK поверх старой версии — данные очереди сохранятся."
+            "откройте новый APK поверх старой версии — данные очереди сохранятся.")
         )
         bullet(
-            "Для iPhone или если APK не нужен, скопируйте файл phone_qso.html "
+            tr("Для iPhone или если APK не нужен, скопируйте файл phone_qso.html "
             "из папки журнала на телефон и "
             "откройте его в браузере. Страницу можно добавить на главный экран — "
-            "она будет работать как приложение и без интернета."
+            "она будет работать как приложение и без интернета.")
         )
         bullet(
-            "Дома откройте «Инструменты» → «Настройки приёма с телефона…». "
+            tr("Дома откройте «Инструменты» → «Настройки приёма с телефона…». "
             "Включите приём, проверьте порт (8765) и токен. В окне появится "
             "QR-код: отсканируйте его камерой телефона — приложение откроется "
             "с уже заполненными адресом и токеном. Кнопка «Скопировать адрес» "
             "остаётся запасным вариантом. Для отрисовки QR нужна библиотека "
-            "segno; если её нет, вместо кода будет текстовая подсказка."
+            "segno; если её нет, вместо кода будет текстовая подсказка.")
         )
         bullet(
-            "Вставьте этот адрес в браузере телефона — страница откроется с "
+            tr("Вставьте этот адрес в браузере телефона — страница откроется с "
             "уже заполненными адресом и токеном. Для работы без интернета "
             "скопируйте phone_qso.html на телефон и открывайте локальную копию: "
-            "введённые адрес и токен сохраняются в ней после первого запуска."
+            "введённые адрес и токен сохраняются в ней после первого запуска.")
         )
         bullet(
-            "В форме телефона время UTC идёт в реальном времени. Если начать "
+            tr("В форме телефона время UTC идёт в реальном времени. Если начать "
             "править его вручную, автообновление остановится; кнопка «авто» "
-            "вернёт текущее время. После добавления QSO в очередь часы идут снова."
+            "вернёт текущее время. После добавления QSO в очередь часы идут снова.")
         )
         bullet(
-            "В лесу заполняйте QSO и нажимайте «В очередь». Записи хранятся "
+            tr("В лесу заполняйте QSO и нажимайте «В очередь». Записи хранятся "
             "в телефоне, даже если сети нет. Кнопка «Экспорт ADIF» позволяет "
-            "в любой момент выгрузить файл как резервную копию."
+            "в любой момент выгрузить файл как резервную копию.")
         )
         bullet(
-            "Когда вы дома и ПК с телефоном в одной Wi-Fi сети, нажмите "
+            tr("Когда вы дома и ПК с телефоном в одной Wi-Fi сети, нажмите "
             "«Отправить дома». Журнал примет ADIF, проверит дубликаты и "
-            "покажет в строке состояния, например «Телефон: +12 QSO»."
+            "покажет в строке состояния, например «Телефон: +12 QSO».")
         )
         bullet(
-            "При первом запуске Windows может спросить разрешение брандмауэра "
+            tr("При первом запуске Windows может спросить разрешение брандмауэра "
             "для Python — выберите «Частная сеть». Повторная отправка того же "
             "ADIF не создаёт копии: проверка идёт по позывному, дате, времени, "
-            "диапазону и моде."
+            "диапазону и моде.")
         )
         bullet(
-            "Если адрес поменялся (роутер выдал ПК другой IP), откройте "
-            "настройки приёма с телефона заново и скопируйте новый адрес."
+            tr("Если адрес поменялся (роутер выдал ПК другой IP), откройте "
+            "настройки приёма с телефона заново и скопируйте новый адрес.")
         )
 
-        heading("17. Прогноз прохождения КВ/УКВ по 85 регионам России")
+        heading(tr("17. Прогноз прохождения КВ/УКВ по 85 регионам России"))
         bullet(
-            "Кнопка «Прогноз» на панели инструментов или «Инструменты» → "
+            tr("Кнопка «Прогноз» на панели инструментов или «Инструменты» → "
             "«Прогноз прохождения (КВ/УКВ)…» открывает в браузере отчёт "
             "(в готовой сборке он встроен в EXE; в исходниках лежит "
-            "в папке propagation/)."
+            "в папке propagation/).")
         )
         bullet(
-            "Показываются карта-хороплет 85 регионов, MUF/LUF по 9 КВ-диапазонам "
+            tr("Показываются карта-хороплет 85 регионов, MUF/LUF по 9 КВ-диапазонам "
             "и оценка УКВ (инверсия T850−T2m, спорадический E, аврора). "
             "Свой QTH берётся из настроек станции, локатор можно изменить "
-            "непосредственно в отчёте."
+            "непосредственно в отчёте.")
         )
         bullet(
-            "Отчёт связан с журналом: по регионам видны QSO и подтверждения, "
+            tr("Отчёт связан с журналом: по регионам видны QSO и подтверждения, "
             "список «дыр» (где проходит хорошо, а связи ещё нет) и ссылка "
-            "«Прогноз до локатора →» в панели выбранного QSO."
+            "«Прогноз до локатора →» в панели выбранного QSO.")
         )
         bullet(
-            "Данные NOAA SWPC и Open-Meteo кэшируются; модель оценочная, "
-            "не VOACAP, рельеф трассы не учитывается."
+            tr("Данные NOAA SWPC и Open-Meteo кэшируются; модель оценочная, "
+            "не VOACAP, рельеф трассы не учитывается.")
         )
 
-        heading("18. Карта связей: проекции «Мир» и «Шар (3D)»")
+        heading(tr("18. Карта связей: проекции «Мир» и «Шар (3D)»"))
         bullet(
-            "Ctrl+M или кнопка «Карта» открывает карту с выбранным QSO: "
-            "азимутальная проекция, «Мир» (без Антарктиды) и «Шар (3D)»."
+            tr("Ctrl+M или кнопка «Карта» открывает карту с выбранным QSO: "
+            "азимутальная проекция, «Мир» (без Антарктиды) и «Шар (3D)».")
         )
         bullet(
-            "В проекции «Шар (3D)» глобус вращается перетаскиванием мышью, "
+            tr("В проекции «Шар (3D)» глобус вращается перетаскиванием мышью, "
             "колесо меняет масштаб; клик по точке выбирает связь в журнале, "
-            "двойной щелчок открывает запись на редактирование."
+            "двойной щелчок открывает запись на редактирование.")
         )
         bullet(
-            "Галочка «Показать все QSO» отмечает все связи с заполненным "
-            "локатором; карта работает офлайн, без сторонних библиотек."
+            tr("Галочка «Показать все QSO» отмечает все связи с заполненным "
+            "локатором; карта работает офлайн, без сторонних библиотек.")
         )
 
-        heading("19. DX-кластеры (новое)")
+        heading(tr("19. DX-кластеры (новое)"))
         bullet(
-            "Панель «DX-кластер» расположена в правой части главного окна "
+            tr("Панель «DX-кластер» расположена в правой части главного окна "
             "сразу после «Информация о QSO». Ctrl+K или «Инструменты» → "
             "«Кластеры…» переводит на неё фокус и подключается, если приём "
-            "был выключен."
+            "был выключен.")
         )
         bullet(
-            "В таблице — споты с позывным, частотой, диапазоном, временем UTC "
+            tr("В таблице — споты с позывным, частотой, диапазоном, временем UTC "
             "и меткой «нужный» (новый позывной/диапазон/мода по вашему логу), "
             "«работано» или «свой». Подробности спота (мода, от кого, "
-            "расстояние/азимут, комментарий) — в строке под таблицей."
+            "расстояние/азимут, комментарий) — в строке под таблицей.")
         )
         bullet(
-            "Фильтры: диапазон («Из формы QSO», «Все» или конкретный), "
+            tr("Фильтры: диапазон («Из формы QSO», «Все» или конкретный), "
             "«Нужные», «Только DX», «Скрыть свои». Двойной щелчок или кнопка "
             "«В форму QSO» подставляет позывной, частоту, диапазон и моду; "
-            "«QSY» перестраивает подключённый по CAT трансивер."
+            "«QSY» перестраивает подключённый по CAT трансивер.")
         )
         bullet(
-            "Узел по умолчанию dxc.w1nr.net:23, настройки — «Инструменты» → "
+            tr("Узел по умолчанию dxc.w1nr.net:23, настройки — «Инструменты» → "
             "«Настройки DX-кластера…». Нужен интернет; буфер хранит последние "
-            "200 спотов за 30 минут."
+            "200 спотов за 30 минут.")
         )
         bullet(
-            "Вход персональный: если поле позывного в настройках кластера "
+            tr("Вход персональный: если поле позывного в настройках кластера "
             "пустое, при включении запрашивается ваш позывной, затем "
             "используется позывной активного профиля (при смене профиля кластер "
             "переподключается; если профилей нет, старый позывной из полей "
             "станции не подставляется). При повторном входе под тем же позывным "
-            "узел может потребовать SSID — журнал добавит его автоматически."
+            "узел может потребовать SSID — журнал добавит его автоматически.")
         )
 
-        heading("Если что-то не работает")
-        bullet("Проверьте интернет и настройки поиска позывных.")
-        bullet("Убедитесь, что COM-порт трансивера не занят другой программой.")
+        heading(tr("Если что-то не работает"))
+        bullet(tr("Проверьте интернет и настройки поиска позывных."))
+        bullet(tr("Убедитесь, что COM-порт трансивера не занят другой программой."))
         bullet(
-            "Для UDP: адрес и порт в WSJT-X/JTDX должны совпадать с "
+            tr("Для UDP: адрес и порт в WSJT-X/JTDX должны совпадать с "
             "настройками журнала («Инструменты» → «Настройки UDP…»), а в строке "
             "состояния должно быть «приём». Если порт занят, закройте вторую "
-            "копию журнала или выберите другой порт."
+            "копию журнала или выберите другой порт.")
         )
         bullet(
-            "Для телефона: ПК и телефон должны быть в одной Wi-Fi сети, "
+            tr("Для телефона: ПК и телефон должны быть в одной Wi-Fi сети, "
             "приём должен быть включён, а брандмауэр Windows не должен блокировать "
             "порт 8765. Кнопка «Проверить связь» в форме телефона показывает, "
             "виден ли журнал. Если QR-код не открывает приложение, "
             "переустановите phone_qso.apk: обработчик ссылки добавлен только "
-            "в последней версии."
+            "в последней версии.")
         )
         bullet(
-            "Для HamLog: проверьте ключ кнопкой «Проверить ключ» и убедитесь, "
-            "что у выбранных QSO заполнены позывной, дата, время, мода и диапазон."
+            tr("Для HamLog: проверьте ключ кнопкой «Проверить ключ» и убедитесь, "
+            "что у выбранных QSO заполнены позывной, дата, время, мода и диапазон.")
         )
         bullet(
-            "Для DX-кластера: нужен интернет и доступ к выбранному узлу "
+            tr("Для DX-кластера: нужен интернет и доступ к выбранному узлу "
             "(по умолчанию dxc.w1nr.net:23); введите свой позывной для входа. "
             "Если тот же позывной уже подключён, журнал сам добавит SSID (-1). "
-            "Если спотов нет, проверьте фильтр диапазона в панели."
+            "Если спотов нет, проверьте фильтр диапазона в панели.")
         )
         bullet(
-            "Данные журнала хранятся в SQLite и не пропадают при ошибках "
-            "интерфейса."
+            tr("Данные журнала хранятся в SQLite и не пропадают при ошибках "
+            "интерфейса.")
         )
 
         paragraph("")
         text.insert(
             "end",
-            "Подробное описание — в файле README.md рядом с программой.",
+            tr("Подробное описание — в файле README.md рядом с программой."),
             "muted",
         )
 
@@ -14459,41 +14495,41 @@ class ContestWindow(tk.Toplevel):
 
     LINKS = (
         (
-            "QRZ.RU — календарь соревнований",
+            tr("QRZ.RU — календарь соревнований"),
             QRZ_CONTEST_URL,
-            "российские и зарубежные контесты, положения и результаты",
+            tr("российские и зарубежные контесты, положения и результаты"),
         ),
         (
             "WA7BNM Contest Calendar",
             "https://www.contestcalendar.com/",
-            "мировое расписание на 8 дней, 5 недель и 12 месяцев",
+            tr("мировое расписание на 8 дней, 5 недель и 12 месяцев"),
         ),
         (
             "ARRL Contest Calendar",
             "https://www.arrl.org/contest-calendar",
-            "календарь соревнований Американской радиолюбительской лиги",
+            tr("календарь соревнований Американской радиолюбительской лиги"),
         ),
         (
-            "СРР — соревнования на КВ",
+            tr("СРР — соревнования на КВ"),
             "https://srr.ru/sorevnovaniya/radiosvyaz-na-kv/"
             "tablitsa-sorevnovanij-po-radiosvyazi-kw/",
-            "официальная таблица соревнований Союза радиолюбителей России",
+            tr("официальная таблица соревнований Союза радиолюбителей России"),
         ),
         (
-            "СРР — соревнования на УКВ",
+            tr("СРР — соревнования на УКВ"),
             "https://srr.ru/sorevnovaniya/radiosvyaz-na-ukv/"
             "tablitsa-sorevnovanij-po-radiosvyazi-n/",
-            "официальная таблица УКВ-соревнований",
+            tr("официальная таблица УКВ-соревнований"),
         ),
         (
             "contest.run",
             "https://contest.run/",
-            "онлайн-таблица результатов российских соревнований",
+            tr("онлайн-таблица результатов российских соревнований"),
         ),
         (
             "CQ WW",
             "https://www.cqww.com/",
-            "правила и результаты CQ World Wide DX Contest",
+            tr("правила и результаты CQ World Wide DX Contest"),
         ),
     )
 
@@ -14507,7 +14543,7 @@ class ContestWindow(tk.Toplevel):
         self._link_urls: dict[str, str] = {}
         self._poll_job = None
         self._focus_job = None
-        self.title(f"Контесты и соревнования — {APP_NAME}")
+        self.title(f"{tr(KEYS[762])}{tr(APP_NAME)}")
         self.transient(app.root)
         self.minsize(620, 520)
         self.geometry("840x700")
@@ -14528,14 +14564,14 @@ class ContestWindow(tk.Toplevel):
         header = ttk.Frame(main)
         header.pack(fill="x")
         ttk.Label(
-            header, text="Контесты и соревнования", style="Title.TLabel"
+            header, text=tr("Контесты и соревнования"), style="Title.TLabel"
         ).pack(side="left")
         self.refresh_button = ttk.Button(
-            header, text="Обновить", command=self.refresh
+            header, text=tr("Обновить"), command=self.refresh
         )
         self.refresh_button.pack(side="right")
 
-        self.status_var = tk.StringVar(value="Загрузка расписания с QRZ.RU…")
+        self.status_var = tk.StringVar(value=tr("Загрузка расписания с QRZ.RU…"))
         ttk.Label(
             main, textvariable=self.status_var, style="Hint.TLabel"
         ).pack(fill="x", pady=(4, 8))
@@ -14574,11 +14610,11 @@ class ContestWindow(tk.Toplevel):
         buttons.pack(fill="x")
         ttk.Label(
             buttons,
-            text="Ссылки открываются в браузере · Esc — закрыть",
+            text=tr("Ссылки открываются в браузере · Esc — закрыть"),
             style="Hint.TLabel",
         ).pack(side="left")
         ttk.Button(
-            buttons, text="Закрыть", command=self.destroy
+            buttons, text=tr("Закрыть"), command=self.destroy
         ).pack(side="right")
 
     def _configure_tags(self) -> None:
@@ -14616,7 +14652,7 @@ class ContestWindow(tk.Toplevel):
             return
         self._queue = queue.Queue()
         self.refresh_button.configure(state="disabled")
-        self.status_var.set("Загрузка расписания с QRZ.RU…")
+        self.status_var.set(tr("Загрузка расписания с QRZ.RU…"))
         self._render(loading=True)
         threading.Thread(target=self._load_worker, daemon=True).start()
         self._poll_job = self.after(120, self._poll)
@@ -14626,7 +14662,7 @@ class ContestWindow(tk.Toplevel):
             text = _http_text(QRZ_CONTEST_ICS_URL, timeout=20)
             events = parse_contest_ics(text)
             if not events:
-                raise ValueError("в календаре не оказалось событий")
+                raise ValueError(tr("в календаре не оказалось событий"))
         except Exception as exc:  # noqa: BLE001 - текст показываем пользователю
             message = str(exc) or exc.__class__.__name__
             self._queue.put(("error", message))
@@ -14647,27 +14683,27 @@ class ContestWindow(tk.Toplevel):
         if kind == "ok":
             self._events = upcoming_contests(payload, limit=40)
             self.status_var.set(
-                f"Обновлено {now_utc():%d.%m.%Y %H:%M} UTC · "
-                f"событий в календаре: {len(payload)}"
+                f"{tr(KEYS[763])}{now_utc():%d.%m.%Y %H:%M} UTC · "
+                f"{tr(KEYS[764])}{len(payload)}"
             )
             self._render(events=self._events)
         else:
             if self._events:
                 self.status_var.set(
-                    "Не удалось обновить расписание — показаны ранее "
-                    "загруженные данные."
+                    tr("Не удалось обновить расписание — показаны ранее "
+                    "загруженные данные.")
                 )
                 self._render(events=self._events)
             else:
                 self.status_var.set(
-                    "Не удалось загрузить расписание — доступны ссылки "
-                    "на календари."
+                    tr("Не удалось загрузить расписание — доступны ссылки "
+                    "на календари.")
                 )
                 self._render(
                     error=(
-                        "Не удалось получить расписание QRZ.RU.\n"
+                        tr("Не удалось получить расписание QRZ.RU.\n") +
                         f"{payload}\n"
-                        "Проверьте интернет и нажмите «Обновить»."
+                        + tr("Проверьте интернет и нажмите «Обновить».")
                     )
                 )
 
@@ -14682,18 +14718,18 @@ class ContestWindow(tk.Toplevel):
         self._link_urls.clear()
         text.configure(state="normal")
         text.delete("1.0", "end")
-        text.insert("end", "Ближайшие соревнования\n", "h1")
+        text.insert("end", tr("Ближайшие соревнования\n"), "h1")
 
         if loading:
-            text.insert("end", "Загрузка расписания с QRZ.RU…\n", "muted")
+            text.insert("end", tr("Загрузка расписания с QRZ.RU…\n"), "muted")
         elif error:
             text.insert("end", error + "\n", "warn")
         elif not events:
             text.insert(
-                "end", "В календаре нет предстоящих событий.\n", "muted"
+                "end", tr("В календаре нет предстоящих событий.\n"), "muted"
             )
         else:
-            text.insert("end", "Источник: QRZ.RU · время UTC\n", "muted")
+            text.insert("end", tr("Источник: QRZ.RU · время UTC\n"), "muted")
             current_day = None
             for event in events:
                 start = event.start.astimezone(timezone.utc)
@@ -14707,7 +14743,7 @@ class ContestWindow(tk.Toplevel):
                     "end", "   " + self._time_label(event), "time"
                 )
                 text.insert(
-                    "end", "   " + (event.name or "Без названия") + "\n",
+                    "end", "   " + (event.name or tr("Без названия")) + "\n",
                     "event",
                 )
                 if event.details:
@@ -14716,7 +14752,7 @@ class ContestWindow(tk.Toplevel):
                     )
 
         text.insert("end", "\n")
-        text.insert("end", "Календари и полезные сайты\n", "h2")
+        text.insert("end", tr("Календари и полезные сайты\n"), "h2")
         for index, (label, url, description) in enumerate(self.LINKS):
             text.insert("end", "•  ", "bullet")
             tag = f"link_{index}"
@@ -14725,11 +14761,11 @@ class ContestWindow(tk.Toplevel):
             text.insert("end", " — " + description + "\n", "muted")
 
         text.insert("end", "\n")
-        text.insert("end", "Подписка на календарь\n", "h2")
+        text.insert("end", tr("Подписка на календарь\n"), "h2")
         text.insert(
             "end",
-            "Ленту QRZ.RU можно добавить в Google Календарь, Outlook или "
-            "телефон как интернет-календарь (iCalendar):\n",
+            tr("Ленту QRZ.RU можно добавить в Google Календарь, Outlook или "
+            "телефон как интернет-календарь (iCalendar):\n"),
             "body",
         )
         text.insert("end", "•  ", "bullet")
@@ -14777,8 +14813,8 @@ class ContestWindow(tk.Toplevel):
             webbrowser.open(url)
         except Exception as exc:  # noqa: BLE001 - браузер может быть недоступен
             messagebox.showerror(
-                "Ссылка",
-                f"Не удалось открыть ссылку:\n{exc}",
+                tr("Ссылка"),
+                f"{tr(KEYS[765])}{exc}",
                 parent=self,
             )
 
@@ -14829,10 +14865,11 @@ def default_db_path() -> Path:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=APP_NAME)
+    set_language(LookupSettings.load().language)
+    parser = argparse.ArgumentParser(description=tr(APP_NAME))
     parser.add_argument(
-        "--db", help="путь к файлу базы данных SQLite "
-        "(по умолчанию radio_log.db рядом с программой)"
+        "--db", help=tr("путь к файлу базы данных SQLite "
+        "(по умолчанию radio_log.db рядом с программой)")
     )
     args = parser.parse_args(argv)
 
@@ -14852,7 +14889,7 @@ def main(argv: list[str] | None = None) -> int:
         app = RadioLogApp(root, db_path)
     except Exception as exc:
         messagebox.showerror(
-            "Ошибка запуска", f"Не удалось открыть журнал:\n{exc}"
+            tr("Ошибка запуска"), f"{tr(KEYS[766])}{exc}"
         )
         root.destroy()
         return 1
