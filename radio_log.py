@@ -5598,11 +5598,11 @@ class LogbookDB:
         if date_to:
             sql += " AND qso_date <= ?"
             params.append(date_to)
-        if qsl == tr("Ожидают ответа"):
+        if qsl == "Ожидают ответа":
             sql += " AND qsl_sent = 'Y' AND qsl_recv != 'Y'"
-        elif qsl == tr("Получены"):
+        elif qsl == "Получены":
             sql += " AND qsl_recv = 'Y'"
-        elif qsl == tr("Не отправлены"):
+        elif qsl == "Не отправлены":
             sql += " AND qsl_sent != 'Y'"
 
         sql += " ORDER BY qso_date DESC, time_on DESC, id DESC"
@@ -7218,16 +7218,17 @@ class RadioLogApp:
             command=self.cycle_theme,
         )
         view_menu.add_separator()
-        lang_menu = tk.Menu(view_menu, tearoff=0)
         for code, title in LANGUAGES.items():
-            lang_menu.add_radiobutton(
-                label=title,
+            view_menu.add_radiobutton(
+                label=(
+                    tr("Язык: Русский")
+                    if code == "ru" else tr("Language: English")
+                ),
                 variable=self.language_var,
                 value=code,
                 command=lambda value=code: self.change_language(value),
             )
-        view_menu.add_cascade(label=tr("Язык / Language"), menu=lang_menu)
-        self.lang_menu = lang_menu
+        self.lang_menu = view_menu
 
         tools_menu = tk.Menu(self.root, tearoff=0)
         tools_menu.add_command(
@@ -7606,13 +7607,13 @@ class RadioLogApp:
         ttk.Label(filters, text=tr("Диапазон:")).pack(side="left")
         ttk.Combobox(
             filters, textvariable=self.band_var, state="readonly",
-            values=[ALL] + BAND_NAMES, width=8,
+            values=[tr(ALL)] + BAND_NAMES, width=8,
         ).pack(side="left", padx=(4, 10))
 
         ttk.Label(filters, text=tr("Мода:")).pack(side="left")
         ttk.Combobox(
             filters, textvariable=self.mode_var, state="readonly",
-            values=[ALL] + MODES, width=8,
+            values=[tr(ALL)] + MODES, width=8,
         ).pack(side="left", padx=(4, 10))
 
         ttk.Label(filters, text="QSL:").pack(side="left")
@@ -7813,9 +7814,9 @@ class RadioLogApp:
         self._refresh_job = self.root.after(220, self.refresh)
 
     def _read_filters(self) -> tuple[str, str, str, str, str, str, bool]:
-        band = self.band_var.get()
-        mode = self.mode_var.get()
-        qsl = self.qsl_var.get()
+        band = tr_reverse(self.band_var.get())
+        mode = tr_reverse(self.mode_var.get())
+        qsl = tr_reverse(self.qsl_var.get())
         band = "" if band == ALL else band
         mode = "" if mode == ALL else mode
         qsl = "" if qsl == ALL else qsl
@@ -13684,7 +13685,7 @@ class ClusterPanel(ttk.Labelframe):
         value = self.band_var.get()
         settings.cluster_band = (
             CLUSTER_BAND_AUTO if tr_reverse(value) == CLUSTER_BAND_LABEL
-            else "" if value == ALL else value
+            else "" if tr_reverse(value) == ALL else value
         )
         settings.cluster_only_needed = bool(self.only_needed_var.get())
         settings.cluster_only_dx = bool(self.only_dx_var.get())
@@ -13697,10 +13698,10 @@ class ClusterPanel(ttk.Labelframe):
 
     def _current_band(self) -> str:
         value = self.band_var.get()
-        if value == ALL:
+        if tr_reverse(value) == ALL:
             return ""
         if tr_reverse(value) != CLUSTER_BAND_LABEL:
-            return value
+            return tr_reverse(value)
         form = getattr(self.app, "qso_form", None)
         if form is not None:
             try:

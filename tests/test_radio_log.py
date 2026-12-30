@@ -4061,10 +4061,19 @@ class I18nTests(unittest.TestCase):
                 self.assertIn("View", menu_labels)
                 self.assertIn("Tools", menu_labels)
                 self.assertIn("Help", menu_labels)
-                self.assertTrue(hasattr(app, "lang_menu"))
+                view = app._menus[2]
+                last = view.index("end")
+                self.assertEqual(view.type(last - 1), "radiobutton")
+                self.assertEqual(view.type(last), "radiobutton")
+                self.assertEqual(view.entrycget(last - 1, "label"), "Language: Russian")
+                self.assertEqual(view.entrycget(last, "label"), "Language: English")
                 self.assertEqual(app.language_var.get(), "en")
-                self.assertEqual(app.lang_menu.entrycget(0, "label"), "Русский")
-                self.assertEqual(app.lang_menu.entrycget(1, "label"), "English")
+                with mock.patch.object(app, "change_language") as change:
+                    button = app.menubar_frame.winfo_children()[2]
+                    app._dropdown.post(view, button)
+                    app._dropdown._invoke(last)
+                    change.assert_called_once_with("en")
+                    app._dropdown.close()
         finally:
             if app is not None:
                 app.on_close()

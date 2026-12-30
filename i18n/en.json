@@ -778,5 +778,14 @@
  "для повседневной работы.\n": "for everyday use.\n",
  "Не удалось получить расписание QRZ.RU.\n": "Could not fetch the QRZ.RU schedule.\n",
  "Проверьте интернет и нажмите «Обновить».": "Check your internet connection and click \"Refresh\".",
- "Радиолюбительский Журнал UD6AUO": "UD6AUO Amateur Radio Logbook"
+ "Радиолюбительский Журнал UD6AUO": "UD6AUO Amateur Radio Logbook",
+ "Язык: Русский": "Language: Russian",
+ "Тёмная": "Dark",
+ "Светлая": "Light",
+ "Nord (тёмная)": "Nord (dark)",
+ "Dracula (тёмная)": "Dracula (dark)",
+ "Gruvbox (тёмная)": "Gruvbox (dark)",
+ "Solarized (светлая)": "Solarized (light)",
+ "Светлая (прежняя)": "Light (legacy)",
+ "Все": "All"
 }
