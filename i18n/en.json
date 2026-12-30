@@ -787,5 +787,16 @@
  "Gruvbox (тёмная)": "Gruvbox (dark)",
  "Solarized (светлая)": "Solarized (light)",
  "Светлая (прежняя)": "Light (legacy)",
- "Все": "All"
+ "Все": "All",
+ "Скачать и установить обновление сейчас?": "Download and install the update now?",
+ "Нет прав на запись в папку с программой.\nЗапустите журнал от имени администратора или переместите его в папку пользователх.": "No write permission in the program folder.\nRun the logbook as Administrator or move it to a user folder.",
+ "Загрузка обновлених…": "Downloading update?",
+ "Не удалось скачать обновление:\n\n": "Could not download the update:\n\n",
+ "Не удалось запустить процесс обновлених:\n": "Could not start the updater process:\n",
+ "Обновление загружено. Журнал закроется и будет перезапущен…": "Update downloaded. The logbook will close and restart?",
+ "В version.json не указан SHA256 обновлених.": "No update SHA256 in version.json.",
+ "Некорректный SHA256 в version.json.": "Invalid SHA256 in version.json.",
+ "Файл обновлених слишком большой.": "Update file is too large.",
+ "Превышено время загрузки обновлених.": "Update download timed out.",
+ "SHA256 скачанного файла не совпадает с version.json. Обновление отменено.": "Downloaded SHA256 does not match version.json. Update cancelled."
 }

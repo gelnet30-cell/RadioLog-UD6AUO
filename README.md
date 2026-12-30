@@ -56,10 +56,14 @@ SQLite. `pyserial` is only needed optionally for transceiver CAT control.
 - Contests calendar (contest logging removed): **Help → Contests and
   Competitions…** — upcoming competitions from QRZ.RU (updated over the
   internet) and links to contest calendars.
-- Update check via a public Yandex Disk folder:
-  **Help → Check for Updates…**. The folder URL is configured in
-  **Help → Update Settings…**; in the EXE build the check runs automatically
-  on startup.
+- Direct auto-update: **Help → Check for Updates…** (also automatic on startup
+  in the EXE build) reads `version.json` from a public Yandex Disk folder and,
+  when a newer version is available, downloads the EXE directly over HTTPS,
+  verifies its **SHA256**, backs up the current file as `.exe.bak`, cleanly
+  closes the logbook, replaces the EXE via a separate updater process and
+  relaunches the program (rollback on failure). The folder URL is configured
+  in **Help → Update Settings…**; `radio_log.db`, `settings.json` and
+  `backups\` are never touched.
 - Automatic database backup on exit: the `backups` folder next to
   `radio_log.db` keeps the last 10 copies. A manual backup is available in
   **File → Backup Database…**.
@@ -497,6 +501,7 @@ the competitions calendar remains.
 
 ```
 radio_log.py            — application (UI, database, ADIF, CAT, clusters, …)
+auto_update.py          — direct update download, SHA256 check and updater process
 i18n.py, i18n/en.json   — language support and English translation catalog
 README.md               — this file (English)
 README.ru.md            — Russian version

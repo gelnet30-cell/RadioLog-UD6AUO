@@ -45,6 +45,7 @@ import ssl
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import tkinter as tk
@@ -62,6 +63,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
+from auto_update import (
+    can_write_dir,
+    current_exe_path,
+    download_update,
+    run_updater,
+    spawn_updater,
+    write_job,
+)
 from i18n import KEYS, LANGUAGES, get_language, set_language, tr, tr_reverse
 
 try:  # pyserial нужен только для связи с трансивером по CAT
@@ -73,7 +82,7 @@ except Exception:  # noqa: BLE001 - без pyserial журнал работае�
 
 APP_NAME = "Радиолюбительский Журнал UD6AUO"
 APP_ID = "UD6AUO"
-APP_VERSION = "2.20.0"
+APP_VERSION = "2.21.0"
 DB_FILENAME = "radio_log.db"
 BACKUP_KEEP = 10
 ALL = "Все"
@@ -9758,7 +9767,7 @@ class RadioLogApp:
         if not messagebox.askyesno(
             tr("Обновление журнала"),
             f"{tr(KEYS[738])}{version}.\n\n{notes}\n\n"
-            + tr("Скачать обновление?"),
+            + tr("Скачать и установить обновление сейчас?"),
             parent=self.root,
         ):
             return
@@ -9771,14 +9780,96 @@ class RadioLogApp:
                     parent=self.root,
                 )
             return
-        try:
-            webbrowser.open(info.download_url)
-        except Exception as exc:  # noqa: BLE001 - браузер может быть недоступен
+
+        exe = current_exe_path()
+        if exe is None:
+            try:
+                webbrowser.open(info.download_url)
+            except Exception as exc:  # noqa: BLE001 - браузер может быть недоступен
+                messagebox.showerror(
+                    tr("Обновления"),
+                    f"{tr(KEYS[739])}{exc}",
+                    parent=self.root,
+                )
+            return
+
+        if not can_write_dir(exe.parent):
             messagebox.showerror(
                 tr("Обновления"),
-                f"{tr(KEYS[739])}{exc}",
+                tr("Нет прав на запись в папку с программой.\n"
+                   "Запустите журнал от имени администратора или "
+                   "переместите его в папку пользователя."),
                 parent=self.root,
             )
+            return
+
+        self._update_checking = True
+        self._update_queue = queue.Queue()
+        self._set_status(tr("Загрузка обновления…"))
+        threading.Thread(
+            target=self._install_worker, args=(info, exe), daemon=True
+        ).start()
+        self._poll_install()
+
+    def _install_worker(self, info: UpdateInfo, exe: Path) -> None:
+        try:
+            staged = exe.with_name(exe.name + ".update")
+            download_update(
+                info.download_url,
+                info.sha256,
+                staged,
+                user_agent=f"{APP_ID} {APP_VERSION}",
+            )
+        except Exception as exc:  # noqa: BLE001 - показываем текст ошибки
+            self._update_queue.put(("error", str(exc) or exc.__class__.__name__))
+        else:
+            self._update_queue.put(("ok", staged))
+
+    def _poll_install(self) -> None:
+        try:
+            kind, payload = self._update_queue.get_nowait()
+        except queue.Empty:
+            if self._update_checking:
+                self.root.after(150, self._poll_install)
+            return
+
+        self._update_checking = False
+        if kind == "error":
+            self._set_status("")
+            messagebox.showerror(
+                tr("Обновления"),
+                tr("Не удалось скачать обновление:\n\n") + str(payload),
+                parent=self.root,
+            )
+            return
+
+        exe = current_exe_path()
+        staged = Path(payload)
+        if exe is None:
+            return
+        job_path = Path(tempfile.gettempdir()) / f"ud6auo_update_{os.getpid()}.json"
+        log_path = exe.with_name("updater.log")
+        write_job(job_path, {
+            "pid": os.getpid(),
+            "exe": str(exe),
+            "staged": str(staged),
+            "backup": str(exe.with_name(exe.name + ".bak")),
+            "log": str(log_path),
+            "restart_args": [arg for arg in sys.argv[1:] if arg != "--check-updates"],
+            "wait_timeout": 60,
+        })
+        try:
+            spawn_updater(job_path)
+        except OSError as exc:
+            self._set_status("")
+            messagebox.showerror(
+                tr("Обновления"),
+                tr("Не удалось запустить процесс обновления:\n") + str(exc),
+                parent=self.root,
+            )
+            return
+        self._set_status(tr("Обновление загружено. Журнал закроется и будет перезапущен…"))
+        self.on_close()
 
     def show_manual(self) -> None:
         """Открывает краткое руководство пользователя."""
@@ -14866,6 +14957,12 @@ def default_db_path() -> Path:
 
 
 def main(argv: list[str] | None = None) -> int:
+    args_list = list(sys.argv[1:] if argv is None else argv)
+    if "--self-update" in args_list:
+        index = args_list.index("--self-update")
+        if index + 1 < len(args_list):
+            return run_updater(args_list[index + 1])
+
     set_language(LookupSettings.load().language)
     parser = argparse.ArgumentParser(description=tr(APP_NAME))
     parser.add_argument(

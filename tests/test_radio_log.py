@@ -2,8 +2,11 @@
 # -*- coding: utf-8 -*-
 """Тесты журнала: проверка данных, база, ADIF и запуск интерфейса."""
 
+import hashlib
 import http.client
+import io
 import json
+import os
 import math
 import socket
 import sqlite3
@@ -20,6 +23,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+import auto_update as au  # noqa: E402
 import radio_log as rl  # noqa: E402
 
 
@@ -4087,6 +4091,201 @@ class I18nTests(unittest.TestCase):
             return menu.entrycget(index, "label")
         except tk.TclError:
             return None
+
+
+class AutoUpdateTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    @staticmethod
+    def _opener(payload):
+        return lambda _request, timeout=None: io.BytesIO(payload)
+
+    def test_download_stages_valid_file(self):
+        payload = b"NEW-EXE-DATA" * 64
+        digest = hashlib.sha256(payload).hexdigest()
+        target = self.dir / "app.exe.update"
+        with mock.patch("auto_update.urllib.request.Request", return_value="REQ"):
+            result = au.download_update(
+                "https://example.invalid/app.exe",
+                digest,
+                target,
+                opener=self._opener(payload),
+            )
+        self.assertEqual(result, target)
+        self.assertEqual(target.read_bytes(), payload)
+        self.assertFalse((self.dir / "app.exe.update.part").exists())
+
+    def test_download_rejects_sha256_mismatch(self):
+        target = self.dir / "app.exe.update"
+        with mock.patch("auto_update.urllib.request.Request", return_value="REQ"):
+            with self.assertRaises(au.UpdateError):
+                au.download_update(
+                    "https://example.invalid/app.exe",
+                    "0" * 64,
+                    target,
+                    opener=self._opener(b"different"),
+                )
+        self.assertFalse(target.exists())
+        self.assertFalse((self.dir / "app.exe.update.part").exists())
+
+    def test_download_rejects_missing_or_bad_hash_and_oversize(self):
+        target = self.dir / "app.exe.update"
+        with mock.patch("auto_update.urllib.request.Request", return_value="REQ"):
+            with self.assertRaises(au.UpdateError):
+                au.download_update("https://x", "", target, opener=self._opener(b"x"))
+            with self.assertRaises(au.UpdateError):
+                au.download_update("https://x", "bad", target, opener=self._opener(b"x"))
+            with self.assertRaises(au.UpdateError):
+                au.download_update(
+                    "https://x", hashlib.sha256(b"12345").hexdigest(), target,
+                    max_size=3, opener=self._opener(b"12345"),
+                )
+        self.assertFalse(target.exists())
+
+    def test_can_write_dir(self):
+        self.assertTrue(au.can_write_dir(self.dir))
+        self.assertFalse(au.can_write_dir(self.dir / "missing"))
+
+    def test_run_updater_replaces_and_relaunches(self):
+        exe = self.dir / "app.exe"
+        staged = self.dir / "app.exe.update"
+        backup = exe.with_name(exe.name + ".bak")
+        job_path = self.dir / "job.json"
+        log_path = self.dir / "updater.log"
+        exe.write_bytes(b"OLD")
+        staged.write_bytes(b"NEW")
+        au.write_job(job_path, {
+            "pid": 999999,
+            "exe": str(exe),
+            "staged": str(staged),
+            "backup": str(backup),
+            "log": str(log_path),
+            "restart_args": ["--db", "log.db"],
+            "wait_timeout": 1,
+        })
+        with mock.patch.object(au, "pid_alive", return_value=False), \
+             mock.patch.object(au, "_detached_popen") as popen:
+            code = au.run_updater(job_path)
+        self.assertEqual(code, 0)
+        self.assertEqual(exe.read_bytes(), b"NEW")
+        self.assertEqual(backup.read_bytes(), b"OLD")
+        self.assertFalse(staged.exists())
+        self.assertFalse(job_path.exists())
+        self.assertIn("update applied", log_path.read_text(encoding="utf-8"))
+        popen.assert_called_once_with([str(exe), "--db", "log.db"])
+
+    def test_run_updater_rolls_back_on_replace_failure(self):
+        exe = self.dir / "app.exe"
+        staged = self.dir / "app.exe.update"
+        backup = exe.with_name(exe.name + ".bak")
+        job_path = self.dir / "job.json"
+        log_path = self.dir / "updater.log"
+        exe.write_bytes(b"OLD")
+        staged.write_bytes(b"NEW")
+        au.write_job(job_path, {
+            "pid": 999999, "exe": str(exe), "staged": str(staged),
+            "backup": str(backup), "log": str(log_path), "wait_timeout": 1,
+        })
+        real_replace = os.replace
+
+        def fail_second(src, dst):
+            if Path(src) == staged:
+                raise OSError("blocked")
+            return real_replace(src, dst)
+
+        with mock.patch.object(au, "pid_alive", return_value=False), \
+             mock.patch.object(au.time, "sleep"), \
+             mock.patch.object(au.os, "replace", side_effect=fail_second), \
+             mock.patch.object(au, "_detached_popen") as popen:
+            code = au.run_updater(job_path)
+        self.assertEqual(code, 1)
+        self.assertEqual(exe.read_bytes(), b"OLD")
+        self.assertFalse(backup.exists())
+        self.assertFalse(staged.exists())
+        popen.assert_called_once()
+        self.assertIn("ERROR", log_path.read_text(encoding="utf-8"))
+
+    def test_run_updater_timeout_keeps_old_exe(self):
+        exe = self.dir / "app.exe"
+        staged = self.dir / "app.exe.update"
+        backup = exe.with_name(exe.name + ".bak")
+        job_path = self.dir / "job.json"
+        exe.write_bytes(b"OLD")
+        staged.write_bytes(b"NEW")
+        au.write_job(job_path, {
+            "pid": 4242, "exe": str(exe), "staged": str(staged),
+            "backup": str(backup), "wait_timeout": 0.1,
+        })
+        with mock.patch.object(au, "pid_alive", return_value=True), \
+             mock.patch.object(au.time, "sleep"), \
+             mock.patch.object(au, "_detached_popen") as popen:
+            code = au.run_updater(job_path)
+        self.assertEqual(code, 1)
+        self.assertEqual(exe.read_bytes(), b"OLD")
+        popen.assert_not_called()
+
+    def test_main_dispatches_self_update_flag(self):
+        job = self.dir / "job.json"
+        with mock.patch("radio_log.run_updater", return_value=0) as runner:
+            self.assertEqual(rl.main(["--self-update", str(job)]), 0)
+        runner.assert_called_once_with(str(job))
+
+    def test_gui_install_flow(self):
+        import tkinter as tk
+        payload = b"NEW-EXE"
+        info = rl.UpdateInfo(
+            version="9.9.9", file="app.exe", sha256=hashlib.sha256(payload).hexdigest(),
+            download_url="https://example.invalid/app.exe",
+        )
+        exe = self.dir / "app.exe"
+        exe.write_bytes(b"OLD")
+        tmp = tempfile.TemporaryDirectory()
+        app = None
+        try:
+            settings = rl.LookupSettings(
+                update_url="https://disk.yandex.ru/d/test",
+                update_auto_check=False,
+            )
+            with mock.patch.object(rl.LookupSettings, "load", return_value=settings), \
+                 mock.patch.object(rl, "fetch_update_info", return_value=info), \
+                 mock.patch.object(rl, "update_is_available", return_value=True), \
+                 mock.patch.object(rl.messagebox, "askyesno", return_value=True), \
+                 mock.patch.object(rl, "current_exe_path", return_value=exe), \
+                 mock.patch.object(rl, "can_write_dir", return_value=True), \
+                 mock.patch.object(rl, "download_update", side_effect=lambda u, h, t, **kw: (
+                     Path(t).write_bytes(payload) or Path(t)
+                 )), \
+                 mock.patch.object(rl, "spawn_updater") as spawn, \
+                 mock.patch.object(rl, "webbrowser") as browser:
+                root = tk.Tk()
+                root.withdraw()
+                app = rl.RadioLogApp(root, Path(tmp.name) / "gui.db")
+                with mock.patch.object(app, "on_close") as close:
+                    app.check_updates(manual=True)
+                    deadline = time.monotonic() + 5
+                    while not close.called and time.monotonic() < deadline:
+                        root.update()
+                        time.sleep(0.02)
+                    self.assertTrue(close.called)
+                    self.assertTrue(spawn.called)
+                    browser.open.assert_not_called()
+                    job_path = Path(spawn.call_args[0][0])
+                    job = json.loads(job_path.read_text(encoding="utf-8"))
+                    self.assertEqual(job["exe"], str(exe))
+                    self.assertEqual(job["pid"], os.getpid())
+                    self.assertEqual(Path(job["staged"]).read_bytes(), payload)
+        finally:
+            if app is not None and not app._update_checking:
+                app.on_close()
+            elif app is not None:
+                app._update_checking = False
+                app.on_close()
+            tmp.cleanup()
 
 
 if __name__ == "__main__":
