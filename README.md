@@ -53,9 +53,9 @@ SQLite. `pyserial` is only needed optionally for transceiver CAT control.
 - Built-in quick guide: **Help → Quick Guide** or `F1` (sections 1–19,
   including all new features). The full user manual `dist/README.md` is
   included in the release folder.
-- Contests calendar: **Help → Contests and Competitions…** — upcoming
-  competitions from QRZ.RU (updated over the internet) and links to contest
-  calendars.
+- Contests calendar (contest logging removed): **Help → Contests and
+  Competitions…** — upcoming competitions from QRZ.RU (updated over the
+  internet) and links to contest calendars.
 - Update check via a public Yandex Disk folder:
   **Help → Check for Updates…**. The folder URL is configured in
   **Help → Update Settings…**; in the EXE build the check runs automatically
@@ -450,7 +450,9 @@ Make a backup of the database file before important changes.
 ## Contests and competitions
 
 **Help → Contests and Competitions…** opens a window with upcoming events
-and links to contest sites.
+and links to contest sites. Contest logging (a separate contest database,
+contest QSO form, Cabrillo and contest ADIF export) has been removed — only
+the competitions calendar remains.
 
 - **Upcoming contests** are loaded from the QRZ.RU iCalendar feed
   ([qrz.ru/contest](https://www.qrz.ru/contest/)) and refreshed over the
