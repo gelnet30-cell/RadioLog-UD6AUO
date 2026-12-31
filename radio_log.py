@@ -84,7 +84,7 @@ except Exception:  # noqa: BLE001 - без pyserial журнал работае�
 
 APP_NAME = "Радиолюбительский Журнал UD6AUO"
 APP_ID = "UD6AUO"
-APP_VERSION = "2.21.3"
+APP_VERSION = "2.21.4"
 DB_FILENAME = "radio_log.db"
 BACKUP_KEEP = 10
 ALL = "Все"
@@ -10045,7 +10045,7 @@ class RadioLogApp:
                 )
             return
 
-        if not can_write_dir(exe.parent):
+        if not (can_write_dir(exe.parent) and can_write_dir(exe.parent.parent)):
             messagebox.showerror(
                 tr("Обновления"),
                 tr("Нет прав на запись в папку с программой.\n"
@@ -10064,8 +10064,11 @@ class RadioLogApp:
         self._poll_install()
 
     def _install_worker(self, info: UpdateInfo, exe: Path) -> None:
+        is_zip = str(info.file or "").lower().endswith(".zip")
+        staged = exe.with_name(
+            (exe.parent.name + ".update.zip") if is_zip else (exe.name + ".update")
+        )
         try:
-            staged = exe.with_name(exe.name + ".update")
             download_update(
                 info.download_url,
                 info.sha256,
@@ -10075,7 +10078,7 @@ class RadioLogApp:
         except Exception as exc:  # noqa: BLE001 - показываем текст ошибки
             self._update_queue.put(("error", str(exc) or exc.__class__.__name__))
         else:
-            self._update_queue.put(("ok", staged))
+            self._update_queue.put(("ok_zip" if is_zip else "ok", staged))
 
     def _poll_install(self) -> None:
         try:
@@ -10101,15 +10104,29 @@ class RadioLogApp:
             return
         job_path = Path(tempfile.gettempdir()) / f"ud6auo_update_{os.getpid()}.json"
         log_path = exe.with_name("updater.log")
-        write_job(job_path, {
+        job = {
             "pid": os.getpid(),
-            "exe": str(exe),
-            "staged": str(staged),
-            "backup": str(exe.with_name(exe.name + ".bak")),
             "log": str(log_path),
             "restart_args": [arg for arg in sys.argv[1:] if arg != "--check-updates"],
             "wait_timeout": 60,
-        })
+        }
+        if kind == "ok_zip":
+            app_dir = exe.parent
+            job.update({
+                "mode": "dir",
+                "app_dir": str(app_dir),
+                "staged": str(staged),
+                "backup": str(app_dir.with_name(app_dir.name + ".bak")),
+                "exe_name": exe.name,
+            })
+        else:
+            job.update({
+                "mode": "exe",
+                "exe": str(exe),
+                "staged": str(staged),
+                "backup": str(exe.with_name(exe.name + ".bak")),
+            })
+        write_job(job_path, job)
         try:
             spawn_updater(job_path)
         except OSError as exc:

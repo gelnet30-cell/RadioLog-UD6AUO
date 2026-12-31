@@ -4245,6 +4245,12 @@ class AutoUpdateTests(unittest.TestCase):
         self.assertEqual(exe.read_bytes(), b"OLD")
         popen.assert_not_called()
 
+    def test_gui_install_flow(self):
+        self._gui_install_flow("app.exe")
+
+    def test_gui_install_flow_zip(self):
+        self._gui_install_flow("UD6AUO_V9.9.9.zip")
+
     def test_single_instance_guard_blocks_second_launch(self):
         with mock.patch.object(rl.sys, "platform", "win32"), \
              mock.patch.object(rl.ctypes.windll.kernel32, "CreateMutexW", return_value=123), \
@@ -4254,18 +4260,68 @@ class AutoUpdateTests(unittest.TestCase):
             self.assertEqual(rl.main([]), 0)
             box.assert_called_once()
 
+    def test_extract_archive_strips_root_and_rejects_traversal(self):
+        import zipfile
+        archive = self.dir / "update.zip"
+        with zipfile.ZipFile(archive, "w") as zf:
+            zf.writestr("UD6AUO_V9.9.9/app.exe", b"NEW")
+            zf.writestr("UD6AUO_V9.9.9/_internal/i18n/en.json", b"{}")
+        dest = self.dir / "staged"
+        au.extract_archive(archive, dest)
+        self.assertEqual((dest / "app.exe").read_bytes(), b"NEW")
+        self.assertTrue((dest / "_internal" / "i18n" / "en.json").is_file())
+
+        bad = self.dir / "bad.zip"
+        with zipfile.ZipFile(bad, "w") as zf:
+            zf.writestr("../escape.exe", b"X")
+        with self.assertRaises(au.UpdateError):
+            au.extract_archive(bad, self.dir / "bad_dest")
+
+    def test_run_updater_dir_mode_preserves_database(self):
+        import zipfile
+        app_dir = self.dir / "UD6AUO"
+        app_dir.mkdir()
+        exe = app_dir / "app.exe"
+        exe.write_bytes(b"OLD")
+        (app_dir / "radio_log.db").write_bytes(b"USER-DATA")
+        (app_dir / "backups").mkdir()
+        (app_dir / "backups" / "b1.db").write_bytes(b"BACKUP")
+        staged_zip = self.dir / "UD6AUO.update.zip"
+        with zipfile.ZipFile(staged_zip, "w") as zf:
+            zf.writestr("UD6AUO/app.exe", b"NEW")
+            zf.writestr("UD6AUO/_internal/lib.dll", b"DLL")
+        backup = self.dir / "UD6AUO.bak"
+        job_path = self.dir / "job.json"
+        log_path = self.dir / "updater.log"
+        au.write_job(job_path, {
+            "mode": "dir", "pid": 999999, "app_dir": str(app_dir),
+            "staged": str(staged_zip), "backup": str(backup),
+            "exe_name": "app.exe", "log": str(log_path),
+            "restart_args": ["--db", "my.db"], "wait_timeout": 1,
+        })
+        with mock.patch.object(au, "pid_alive", return_value=False), \
+             mock.patch.object(au, "_detached_popen") as popen:
+            code = au.run_updater(job_path)
+        self.assertEqual(code, 0)
+        self.assertEqual((app_dir / "app.exe").read_bytes(), b"NEW")
+        self.assertEqual((app_dir / "radio_log.db").read_bytes(), b"USER-DATA")
+        self.assertEqual((app_dir / "backups" / "b1.db").read_bytes(), b"BACKUP")
+        self.assertTrue((app_dir / "_internal" / "lib.dll").is_file())
+        self.assertEqual((backup / "app.exe").read_bytes(), b"OLD")
+        popen.assert_called_once_with([str(app_dir / "app.exe"), "--db", "my.db"])
+
     def test_main_dispatches_self_update_flag(self):
         job = self.dir / "job.json"
         with mock.patch("radio_log.run_updater", return_value=0) as runner:
             self.assertEqual(rl.main(["--self-update", str(job)]), 0)
         runner.assert_called_once_with(str(job))
 
-    def test_gui_install_flow(self):
+    def _gui_install_flow(self, file_name: str):
         import tkinter as tk
         payload = b"NEW-EXE"
         info = rl.UpdateInfo(
-            version="9.9.9", file="app.exe", sha256=hashlib.sha256(payload).hexdigest(),
-            download_url="https://example.invalid/app.exe",
+            version="9.9.9", file=file_name, sha256=hashlib.sha256(payload).hexdigest(),
+            download_url="https://example.invalid/" + file_name,
         )
         exe = self.dir / "app.exe"
         exe.write_bytes(b"OLD")
@@ -4301,9 +4357,15 @@ class AutoUpdateTests(unittest.TestCase):
                     browser.open.assert_not_called()
                     job_path = Path(spawn.call_args[0][0])
                     job = json.loads(job_path.read_text(encoding="utf-8"))
-                    self.assertEqual(job["exe"], str(exe))
                     self.assertEqual(job["pid"], os.getpid())
                     self.assertEqual(Path(job["staged"]).read_bytes(), payload)
+                    if file_name.lower().endswith(".zip"):
+                        self.assertEqual(job["mode"], "dir")
+                        self.assertEqual(job["app_dir"], str(exe.parent))
+                        self.assertEqual(job["exe_name"], "app.exe")
+                    else:
+                        self.assertEqual(job["mode"], "exe")
+                        self.assertEqual(job["exe"], str(exe))
         finally:
             if app is not None and not app._update_checking:
                 app.on_close()

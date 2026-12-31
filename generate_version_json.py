@@ -10,6 +10,7 @@ import json
 import os
 import re
 import sys
+import zipfile
 from datetime import datetime, timezone
 
 # Определяем рабочий каталог — там, где лежит сам скрипт
@@ -66,27 +67,60 @@ def get_latest_exe(dist_dir: str) -> str | None:
     return max(exes, key=modified)
 
 
+def get_latest_zip(dist_dir: str) -> str | None:
+    """Находит архив дистрибутива UD6AUO_V*.zip в папке dist."""
+    if not os.path.isdir(dist_dir):
+        return None
+    zips = [
+        name for name in os.listdir(dist_dir)
+        if name.lower().endswith(".zip") and name.lower().startswith("ud6auo_v")
+    ]
+    if not zips:
+        return None
+    return max(zips, key=lambda name: os.path.getmtime(os.path.join(dist_dir, name)))
+
+
+def make_release_zip(dist_dir: str, folder_name: str, version: str) -> str:
+    """Упаковывает папку onedir-сборки в UD6AUO_V<version>.zip."""
+    source = os.path.join(dist_dir, folder_name)
+    if not os.path.isdir(source):
+        raise FileNotFoundError(f"Папка сборки не найдена: {source}")
+    target = os.path.join(dist_dir, f"UD6AUO_V{version}.zip")
+    skip_files = {"radio_log.db", "radio_log.db-wal", "radio_log.db-shm",
+                  "updater.log", "version.json"}
+    skip_dirs = {"backups"}
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        for root, dirs, files in os.walk(source):
+            dirs[:] = [d for d in dirs if d not in skip_dirs]
+            for name in files:
+                if name in skip_files or name.endswith(".bak"):
+                    continue
+                full = os.path.join(root, name)
+                rel = os.path.relpath(full, dist_dir).replace(os.sep, "/")
+                zf.write(full, rel)
+    return os.path.basename(target)
+
+
 def generate_version_json(
     dist_dir: str,
     version: str,
     notes: str = "",
 ) -> str:
     """Генерирует version.json и возвращает путь к нему."""
-    latest_exe = get_latest_exe(dist_dir)
-    if not latest_exe:
+    latest = get_latest_zip(dist_dir) or get_latest_exe(dist_dir)
+    if not latest:
         raise FileNotFoundError(
-            f"В папке {dist_dir} не найден UD6AUO_*.exe. Сначала соберите проект."
+            f"В папке {dist_dir} не найден дистрибутив UD6AUO. Сначала соберите проект."
         )
 
-    exe_path = os.path.join(dist_dir, latest_exe)
-    sha256 = get_exe_hash(exe_path)
+    sha256 = get_exe_hash(os.path.join(dist_dir, latest))
 
     now = datetime.now(timezone.utc)
     modified = now.strftime("%Y-%m-%d")
 
     version_info = {
         "version": version,
-        "file": latest_exe,
+        "file": latest,
         "sha256": sha256,
         "notes": notes,
         "modified": modified,
@@ -114,6 +148,8 @@ def main():
 
     try:
         version = extract_version(_SOURCE_FILE)
+        if os.path.isdir(os.path.join(_DIST_DIR, "Радиолюбительский_журнал_UD6AUO")):
+            make_release_zip(_DIST_DIR, "Радиолюбительский_журнал_UD6AUO", version)
         version_json_path = generate_version_json(_DIST_DIR, version, notes)
 
         # Считаем обратно, чтобы вывести содержимое
@@ -133,7 +169,7 @@ def main():
         print("=" * 60)
         print()
         print("Следующие шаги:")
-        print("  1. Загрузите UD6AUO_V*.exe и version.json на Яндекс.Диск")
+        print("  1. Загрузите UD6AUO_V*.zip (или EXE) и version.json на Яндекс.Диск")
         print("     в папку: https://disk.yandex.ru/d/_m8COmF1I2e2rA")
         print("  2. Старые версии автоматически предложат обновление при запуске.")
         print()

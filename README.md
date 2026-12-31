@@ -58,12 +58,13 @@ SQLite. `pyserial` is only needed optionally for transceiver CAT control.
   internet) and links to contest calendars.
 - Direct auto-update: **Help → Check for Updates…** (also automatic on startup
   in the EXE build) reads `version.json` from a public Yandex Disk folder and,
-  when a newer version is available, downloads the EXE directly over HTTPS,
-  verifies its **SHA256**, backs up the current file as `.exe.bak`, cleanly
-  closes the logbook, replaces the EXE via a separate updater process and
-  relaunches the program (rollback on failure). The folder URL is configured
-  in **Help → Update Settings…**; `radio_log.db`, `settings.json` and
-  `backups\` are never touched.
+  when a newer version is available, downloads the release ZIP or EXE directly
+  over HTTPS, verifies its **SHA256**, cleanly closes the logbook and replaces
+  the installation via a separate updater process (`.bak` backup, rollback on
+  failure), then relaunches the program. For the `onedir` ZIP distribution,
+  `radio_log.db`, `backups\` and user files are carried over automatically;
+  `settings.json` lives in `%APPDATA%` and is never touched. The folder URL is
+  configured in **Help → Update Settings…**.
 - Automatic database backup on exit: the `backups` folder next to
   `radio_log.db` keeps the last 10 copies. A manual backup is available in
   **File → Backup Database…**.

@@ -53,10 +53,10 @@ echo   Готово!
 echo ================================================================
 echo.
 echo Проверьте файлы в папке dist\:
-dir /b "dist\Радиолюбительский_журнал_UD6AUO.exe" dist\version.json 2>nul
+dir /b "dist\UD6AUO_V*.zip" dist\version.json 2>nul
 echo.
 echo Для загрузки на Яндекс.Диск:
 echo   1. Откройте: https://disk.yandex.ru/d/_m8COmF1I2e2rA
-echo   2. Перетащите UD6AUO_V*.exe и version.json
+echo   2. Перетащите UD6AUO_V*.zip и version.json
 echo.
 pause
