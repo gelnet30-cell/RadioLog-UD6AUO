@@ -345,6 +345,20 @@ class DatabaseTests(unittest.TestCase):
         self.db.close()
         self.tmp.cleanup()
 
+    def test_upper_callsign_index_is_used(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = rl.LogbookDB(Path(tmp) / "idx.db")
+            names = {
+                row[1] for row in db.conn.execute("PRAGMA index_list(qso)")
+            }
+            self.assertIn("idx_qso_call_upper", names)
+            plan = db.conn.execute(
+                "EXPLAIN QUERY PLAN SELECT callsign FROM qso WHERE UPPER(callsign) = ?",
+                ("R1ABC",),
+            ).fetchall()
+            self.assertIn("idx_qso_call_upper", str([tuple(row) for row in plan]))
+            db.close()
+
     def test_crud_and_filters(self):
         ids = [self.db.add(qso) for qso in self.qsos]
         self.assertEqual(self.db.count(), 3)
@@ -4401,6 +4415,24 @@ class GuiEnhancementTests(unittest.TestCase):
         stats.destroy()
         self.app.reset_filters()
         self.assertEqual(self.app.band_var.get(), "All")
+
+    def test_background_timers_throttle_when_hidden(self):
+        with mock.patch.object(self.app.root, "winfo_ismapped", return_value=False), \
+             mock.patch.object(self.app, "_rig_poll") as rig, \
+             mock.patch.object(self.app, "_drain_phone_events") as phone:
+            self.app._tick()
+            rig.assert_not_called()
+            phone.assert_called_once()
+        panel = self.app.cluster_panel
+        with mock.patch.object(panel, "winfo_ismapped", return_value=False), \
+             mock.patch.object(panel, "reload") as reload:
+            panel._poll()
+            reload.assert_not_called()
+        if panel._job is not None:
+            try:
+                panel.after_cancel(panel._job)
+            except tk.TclError:
+                pass
 
     def test_theme_and_scale_settings(self):
         self.app.set_theme("system")

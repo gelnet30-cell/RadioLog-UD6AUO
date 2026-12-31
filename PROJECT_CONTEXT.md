@@ -16,7 +16,7 @@ UDP-приём WSJT-X/JTDX; полевой журнал на телефоне; �
 КВ/УКВ; 8 вариантов темы; календарь «Контесты и соревнования…» (ведение
 контест-лога удалено). Подробное руководство — `dist/README.md`, краткое — F1.
 
-**223 теста, все проходят.** Собранный EXE 2.21.3 лежит в `tests\Новая папка\`
+**225 тестов, все проходят.** Собранный EXE 2.21.3 лежит в `tests\Новая папка\`
 вместе с `version.json` (собран до последних GUI-правок; для их включения
 нужна пересборка); `dist\` содержит сборку и манифест 2.21.3.
 
@@ -106,7 +106,7 @@ run.bat                                    # запуск (EXE или Python с 
 run.bat --exe                              # принудительно сборка из dist\
 python radio_log.py                        # запуск из исходников
 python radio_log.py --db "D:\logs\my.db"   # другой файл базы
-python -m unittest discover -s tests -v    # 223 теста
+python -m unittest discover -s tests -v    # 225 тестов
 python -m PyInstaller --noconfirm --clean radio_log.spec
 python propagation/propagation_ru.py --locator KO85   # обновить отчёт прогноза
 ```

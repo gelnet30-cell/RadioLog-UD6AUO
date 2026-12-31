@@ -5390,6 +5390,7 @@ CREATE TABLE IF NOT EXISTS qso (
 );
 CREATE INDEX IF NOT EXISTS idx_qso_date ON qso(qso_date);
 CREATE INDEX IF NOT EXISTS idx_qso_call ON qso(callsign);
+CREATE INDEX IF NOT EXISTS idx_qso_call_upper ON qso(UPPER(callsign));
 """
 
 
@@ -10201,7 +10202,9 @@ class RadioLogApp:
             self.clock_date_label.configure(
                 text="UTC · " + now.strftime("%d.%m.%Y")
             )
-            self._rig_poll()
+            # Когда окно свёрнуто/скрыто, часы идут, но CAT-опрос не тратит CPU.
+            if self.root.winfo_ismapped():
+                self._rig_poll()
             self._drain_phone_events()
             if self.cluster.active:
                 self._set_cluster_status(
@@ -12505,6 +12508,7 @@ class MapWindow(tk.Toplevel):
         )
         self.canvas.pack(fill="both", expand=True, pady=(8, 6))
         self.canvas.bind("<Configure>", self._on_resize)
+        self.bind("<Map>", lambda _event: self._schedule_redraw())
         self.canvas.bind("<MouseWheel>", self._on_map_mousewheel)
         try:
             self.canvas.bind("<Button-4>", self._on_map_mousewheel)
@@ -12910,6 +12914,11 @@ class MapWindow(tk.Toplevel):
     def _schedule_redraw(self) -> None:
         """Перерисовка в idle-цикле: без искусственной задержки и без очереди кадров."""
         if getattr(self, "_redraw_idle", None):
+            return
+        try:
+            if not self.winfo_ismapped():
+                return
+        except tk.TclError:
             return
         self._redraw_idle = self.after_idle(self._run_idle_redraw)
 
@@ -14016,8 +14025,12 @@ class ClusterPanel(ttk.Labelframe):
         try:
             if not self.winfo_exists():
                 return
-            self.reload()
-            self._job = self.after(1500, self._poll)
+            if self.winfo_ismapped() and self.app.root.winfo_ismapped():
+                self.reload()
+                delay = 1500
+            else:
+                delay = 3000  # свёрнутое окно: реже обновляем таблицу спотов
+            self._job = self.after(delay, self._poll)
         except tk.TclError:
             pass
 
