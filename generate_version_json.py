@@ -101,27 +101,39 @@ def make_release_zip(dist_dir: str, folder_name: str, version: str) -> str:
     return os.path.basename(target)
 
 
+def get_bridge_exe(dist_dir: str) -> str | None:
+    """Находит переходный onefile-EXE для обновления старых установок."""
+    if not os.path.isdir(dist_dir):
+        return None
+    bridges = [
+        name for name in os.listdir(dist_dir)
+        if name.lower().startswith("ud6auo_v") and name.lower().endswith("_bridge.exe")
+    ]
+    return max(bridges, key=lambda name: os.path.getmtime(os.path.join(dist_dir, name))) if bridges else None
+
+
 def generate_version_json(
     dist_dir: str,
     version: str,
     notes: str = "",
 ) -> str:
-    """Генерирует version.json и возвращает путь к нему."""
-    latest = get_latest_zip(dist_dir) or get_latest_exe(dist_dir)
-    if not latest:
+    """Генерирует version.json (EXE-мост + ZIP onedir) и возвращает путь к нему."""
+    bridge = get_bridge_exe(dist_dir)
+    archive = get_latest_zip(dist_dir)
+    if not bridge or not archive:
         raise FileNotFoundError(
-            f"В папке {dist_dir} не найден дистрибутив UD6AUO. Сначала соберите проект."
+            f"В папке {dist_dir} нет EXE-моста или ZIP-сборки. Сначала соберите проект."
         )
-
-    sha256 = get_exe_hash(os.path.join(dist_dir, latest))
 
     now = datetime.now(timezone.utc)
     modified = now.strftime("%Y-%m-%d")
 
     version_info = {
         "version": version,
-        "file": latest,
-        "sha256": sha256,
+        "file": bridge,
+        "sha256": get_exe_hash(os.path.join(dist_dir, bridge)),
+        "dir_file": archive,
+        "dir_sha256": get_exe_hash(os.path.join(dist_dir, archive)),
         "notes": notes,
         "modified": modified,
     }
@@ -160,8 +172,10 @@ def main():
         print("version.json успешно обновлён!")
         print("=" * 60)
         print(f"  Версия:    {version_info['version']}")
-        print(f"  Файл:      {version_info['file']}")
+        print(f"  Мост EXE:  {version_info['file']}")
         print(f"  SHA256:    {version_info['sha256']}")
+        print(f"  onedir ZIP:{version_info['dir_file']}")
+        print(f"  SHA256:    {version_info['dir_sha256']}")
         print(f"  Дата:      {version_info['modified']}")
         print(f"  Заметки:   {notes}")
         print("-" * 60)
@@ -169,7 +183,7 @@ def main():
         print("=" * 60)
         print()
         print("Следующие шаги:")
-        print("  1. Загрузите UD6AUO_V*.zip (или EXE) и version.json на Яндекс.Диск")
+        print("  1. Загрузите EXE-мост, onedir ZIP и version.json на Яндекс.Диск")
         print("     в папку: https://disk.yandex.ru/d/_m8COmF1I2e2rA")
         print("  2. Старые версии автоматически предложат обновление при запуске.")
         print()

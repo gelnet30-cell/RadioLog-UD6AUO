@@ -16,12 +16,15 @@ UDP-приём WSJT-X/JTDX; полевой журнал на телефоне; �
 КВ/УКВ; 8 вариантов темы; календарь «Контесты и соревнования…» (ведение
 контест-лога удалено). Подробное руководство — `dist/README.md`, краткое — F1.
 
-**228 тестов, все проходят.** Готовая сборка `2.21.4`: `dist\UD6AUO_V2.21.4.zip`
+**232 теста, все проходят.** Готовая сборка `2.21.4`: `dist\UD6AUO_V2.21.4.zip`
 (папка `Радиолюбительский_журнал_UD6AUO\` с EXE 4,6 МБ и `_internal\`),
-`dist\version.json` с SHA256 архива. Для загрузки на Яндекс.Диск нужны
-эти два файла; при обновлении с более старых версий автообновщик распаковывает
-архив, сохраняет `radio_log.db` и `backups\`, делает `.bak` и перезапускает
-журнал. Старый onefile-EXE 2.21.3 лежит в `tests\Новая папка\`.
+переходный мост `dist\UD6AUO_V2.21.4_bridge.exe` и `dist\version.json`
+с хешами обоих файлов (`file`/`sha256` — мост, `dir_file`/`dir_sha256` — ZIP).
+Для загрузки на Яндекс.Диск нужны все три файла: старые 2.21.x ставят мост
+и мигрируют на onedir, новые onedir-клиенты обновляются из ZIP; `radio_log.db`
+и `backups\` сохраняются, `.bak` — для отката. Старый onefile-EXE 2.21.3
+лежит в `tests\Новая папка\`. ⚠️ Defender может блокировать мост при запуске
+(самозаменяющийся EXE) — добавить папку в исключения или подписать.
 
 Журнал радиосвязей на Python 3.9+ / Tkinter / SQLite. Основное приложение —
 `radio_log.py` (интерфейс, база данных, ADIF, CAT, карта, статистика);
@@ -111,7 +114,7 @@ run.bat                                    # запуск (EXE или Python с 
 run.bat --exe                              # принудительно сборка из dist\
 python radio_log.py                        # запуск из исходников
 python radio_log.py --db "D:\logs\my.db"   # другой файл базы
-python -m unittest discover -s tests -v    # 225 тестов
+python -m unittest discover -s tests -v    # 232 теста
 python -m PyInstaller --noconfirm --clean radio_log.spec
 python propagation/propagation_ru.py --locator KO85   # обновить отчёт прогноза
 ```

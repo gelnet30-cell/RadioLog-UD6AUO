@@ -820,5 +820,6 @@
  "WSJT-X / JTDX UDP: включить / выключить": "WSJT-X / JTDX UDP: toggle",
  "Приём QSO с телефона: включить / выключить": "Phone QSO Reception: toggle",
  "DX-кластер: включить / выключить": "DX Cluster: toggle",
- "Обновить список": "Refresh list"
+ "Обновить список": "Refresh list",
+ "Перейти на новую сборку без распаковки во временную папку?": "Switch to the new build that does not unpack into a temporary folder?"
 }

@@ -199,7 +199,20 @@ def _detached_popen(cmd: list[str]) -> subprocess.Popen:
 
 
 def spawn_updater(job_path: str | Path) -> subprocess.Popen:
-    return _detached_popen(updater_command(job_path))
+    """Launch the updater; for folder replacements run it from %TEMP% so the
+    running executable does not lock the application folder being renamed."""
+    cmd = updater_command(job_path)
+    try:
+        job = json.loads(Path(job_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        job = {}
+    if str(job.get("mode") or "exe") == "dir" and getattr(sys, "frozen", False):
+        import tempfile
+
+        temp_exe = Path(tempfile.gettempdir()) / f"ud6auo_updater_{os.getpid()}.exe"
+        shutil.copy2(sys.executable, temp_exe)
+        cmd = [str(temp_exe), "--self-update", str(job_path)]
+    return _detached_popen(cmd)
 
 
 def pid_alive(pid: int) -> bool:

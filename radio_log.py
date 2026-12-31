@@ -2748,6 +2748,9 @@ class UpdateInfo:
     sha256: str = ""
     modified: str = ""
     download_url: str = ""
+    dir_file: str = ""
+    dir_sha256: str = ""
+    dir_download_url: str = ""
 
 
 def version_key(value: str) -> tuple[int, ...]:
@@ -3018,6 +3021,8 @@ def parse_update_manifest(text: str) -> UpdateInfo:
         notes=str(data.get("notes") or "").strip(),
         sha256=str(data.get("sha256") or "").strip().lower(),
         modified=str(data.get("modified") or "").strip(),
+        dir_file=str(data.get("dir_file") or "").strip(),
+        dir_sha256=str(data.get("dir_sha256") or "").strip().lower(),
     )
 
 
@@ -3086,6 +3091,26 @@ def fetch_update_info(public_key: str, timeout: float = 12.0) -> UpdateInfo:
             )
         if not info.sha256:
             info.sha256 = str(target.get("sha256") or "").strip().lower()
+        if info.dir_file:
+            dir_target = next(
+                (
+                    item for item in items
+                    if item.get("type") == "file"
+                    and str(item.get("name") or "") == info.dir_file
+                ),
+                None,
+            )
+            if dir_target is None:
+                raise ValueError(
+                    f"{tr(KEYS[651])}{info.dir_file}."
+                )
+            info.dir_download_url = str(dir_target.get("file") or "").strip()
+            if not info.dir_download_url:
+                info.dir_download_url = yandex_download_href(
+                    public_key, "/" + info.dir_file, timeout
+                )
+            if not info.dir_sha256:
+                info.dir_sha256 = str(dir_target.get("sha256") or "").strip().lower()
         return info
 
     exe = _pick_exe(items)
@@ -3117,6 +3142,14 @@ def update_is_available(
         local_stamp = local_build_timestamp()
     remote_stamp = _modified_timestamp(info.modified)
     return bool(remote_stamp and remote_stamp > local_stamp + 60)
+
+
+def needs_dir_migration(info: UpdateInfo) -> bool:
+    """Onefile-сборка должна перейти на onedir, даже если версия та же."""
+    exe = current_exe_path()
+    if exe is None or not (info.dir_file and info.dir_download_url and info.dir_sha256):
+        return False
+    return not (exe.parent / "_internal").is_dir()
 
 
 def _xml_local(tag: str) -> str:
@@ -10004,7 +10037,8 @@ class RadioLogApp:
             return
 
         info: UpdateInfo = payload
-        if not update_is_available(info):
+        migration = needs_dir_migration(info)
+        if not update_is_available(info) and not migration:
             if manual:
                 notes = info.notes or tr("Описание изменений не указано.")
                 messagebox.showinfo(
@@ -10014,12 +10048,25 @@ class RadioLogApp:
                 )
             return
 
+        if migration:
+            info = UpdateInfo(
+                version=info.version,
+                file=info.dir_file,
+                sha256=info.dir_sha256,
+                download_url=info.dir_download_url,
+                notes=info.notes,
+            )
+            question = tr(
+                "Перейти на новую сборку без распаковки во временную папку?"
+            )
+        else:
+            question = tr("Скачать и установить обновление сейчас?")
+
         version = info.version or tr("новая")
         notes = info.notes or tr("Описание изменений не указано.")
         if not messagebox.askyesno(
             tr("Обновление журнала"),
-            f"{tr(KEYS[738])}{version}.\n\n{notes}\n\n"
-            + tr("Скачать и установить обновление сейчас?"),
+            f"{tr(KEYS[738])}{version}.\n\n{notes}\n\n" + question,
             parent=self.root,
         ):
             return

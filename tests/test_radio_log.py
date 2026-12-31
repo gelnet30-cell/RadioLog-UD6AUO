@@ -4251,6 +4251,102 @@ class AutoUpdateTests(unittest.TestCase):
     def test_gui_install_flow_zip(self):
         self._gui_install_flow("UD6AUO_V9.9.9.zip")
 
+    def test_spawn_updater_dir_mode_runs_from_temp_copy(self):
+        job_path = self.dir / "job.json"
+        au.write_job(job_path, {"mode": "dir", "pid": 1})
+        with mock.patch.object(au.sys, "frozen", True, create=True), \
+             mock.patch.object(au.sys, "executable", str(self.dir / "app.exe")), \
+             mock.patch.object(au.shutil, "copy2") as copy2, \
+             mock.patch.object(au, "_detached_popen") as popen:
+            au.spawn_updater(job_path)
+        copy2.assert_called_once()
+        cmd = popen.call_args[0][0]
+        self.assertIn("ud6auo_updater_", cmd[0])
+        self.assertEqual(cmd[1:], ["--self-update", str(job_path)])
+
+    def test_parse_update_manifest_dir_fields(self):
+        manifest = json.dumps({
+            "version": "2.21.4",
+            "file": "UD6AUO_V2.21.4_bridge.exe",
+            "sha256": "a" * 64,
+            "dir_file": "UD6AUO_V2.21.4.zip",
+            "dir_sha256": "b" * 64,
+            "notes": "test",
+        })
+        info = rl.parse_update_manifest(manifest)
+        self.assertEqual(info.file, "UD6AUO_V2.21.4_bridge.exe")
+        self.assertEqual(info.sha256, "a" * 64)
+        self.assertEqual(info.dir_file, "UD6AUO_V2.21.4.zip")
+        self.assertEqual(info.dir_sha256, "b" * 64)
+
+    def test_needs_dir_migration(self):
+        info = rl.UpdateInfo(
+            version="2.21.4", file="bridge.exe", sha256="a" * 64,
+            dir_file="app.zip", dir_sha256="b" * 64,
+            dir_download_url="https://example.invalid/app.zip",
+        )
+        onefile = self.dir / "app" / "UD6AUO.exe"
+        onefile.parent.mkdir()
+        onefile.write_bytes(b"X")
+        with mock.patch.object(rl, "current_exe_path", return_value=onefile):
+            self.assertTrue(rl.needs_dir_migration(info))
+        (onefile.parent / "_internal").mkdir()
+        with mock.patch.object(rl, "current_exe_path", return_value=onefile):
+            self.assertFalse(rl.needs_dir_migration(info))
+
+    def test_gui_migration_flow_same_version(self):
+        import tkinter as tk
+        payload = b"ZIP-DATA"
+        info = rl.UpdateInfo(
+            version=rl.APP_VERSION,
+            file="UD6AUO_V2.21.4_bridge.exe",
+            sha256="a" * 64,
+            download_url="https://example.invalid/bridge.exe",
+            dir_file="UD6AUO_V2.21.4.zip",
+            dir_sha256=hashlib.sha256(payload).hexdigest(),
+            dir_download_url="https://example.invalid/app.zip",
+        )
+        onefile = self.dir / "app" / "UD6AUO.exe"
+        onefile.parent.mkdir()
+        onefile.write_bytes(b"OLD")
+        tmp = tempfile.TemporaryDirectory()
+        app = None
+        try:
+            settings = rl.LookupSettings(
+                update_url="https://disk.yandex.ru/d/test",
+                update_auto_check=False,
+            )
+            with mock.patch.object(rl.LookupSettings, "load", return_value=settings), \
+                 mock.patch.object(rl, "fetch_update_info", return_value=info), \
+                 mock.patch.object(rl, "current_exe_path", return_value=onefile), \
+                 mock.patch.object(rl, "can_write_dir", return_value=True), \
+                 mock.patch.object(rl.messagebox, "askyesno", return_value=True), \
+                 mock.patch.object(rl, "download_update", side_effect=lambda u, h, t, **kw: (
+                     Path(t).write_bytes(payload) or Path(t)
+                 )), \
+                 mock.patch.object(rl, "spawn_updater") as spawn:
+                root = tk.Tk()
+                root.withdraw()
+                app = rl.RadioLogApp(root, Path(tmp.name) / "gui.db")
+                with mock.patch.object(app, "on_close") as close:
+                    app.check_updates(manual=True)
+                    deadline = time.monotonic() + 5
+                    while not close.called and time.monotonic() < deadline:
+                        root.update()
+                        time.sleep(0.02)
+                    self.assertTrue(close.called)
+                    self.assertTrue(spawn.called)
+                    job = json.loads(
+                        Path(spawn.call_args[0][0]).read_text(encoding="utf-8")
+                    )
+                    self.assertEqual(job["mode"], "dir")
+                    self.assertEqual(job["app_dir"], str(onefile.parent))
+        finally:
+            if app is not None:
+                app._update_checking = False
+                app.on_close()
+            tmp.cleanup()
+
     def test_single_instance_guard_blocks_second_launch(self):
         with mock.patch.object(rl.sys, "platform", "win32"), \
              mock.patch.object(rl.ctypes.windll.kernel32, "CreateMutexW", return_value=123), \
