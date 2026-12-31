@@ -30,6 +30,7 @@ import argparse
 import base64
 import csv
 import ctypes
+import hashlib
 import hmac
 import html
 import json
@@ -56,6 +57,7 @@ import urllib.request
 import webbrowser
 import xml.etree.ElementTree as ET
 import zlib
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, fields
 from datetime import date, datetime, timedelta, timezone
 from http.cookiejar import CookieJar
@@ -82,7 +84,7 @@ except Exception:  # noqa: BLE001 - без pyserial журнал работае�
 
 APP_NAME = "Радиолюбительский Журнал UD6AUO"
 APP_ID = "UD6AUO"
-APP_VERSION = "2.21.0"
+APP_VERSION = "2.21.3"
 DB_FILENAME = "radio_log.db"
 BACKUP_KEEP = 10
 ALL = "Все"
@@ -290,7 +292,7 @@ THEMES: dict[str, dict[str, str]] = {
 
 THEME_ORDER = (
     "dark", "light", "nord", "dracula", "gruvbox",
-    "solarized", "classic",
+    "solarized", "classic", "system",
 )
 THEME_LABELS = {
     "dark": "Тёмная",
@@ -300,7 +302,25 @@ THEME_LABELS = {
     "gruvbox": "Gruvbox (тёмная)",
     "solarized": "Solarized (светлая)",
     "classic": "Светлая (прежняя)",
+    "system": "Системная (следует за Windows)",
 }
+UI_SCALES = (90, 100, 110, 125)
+
+
+def system_theme() -> str:
+    """Тема Windows: 0 — тёмная, 1 — светлая."""
+    if sys.platform == "win32":
+        try:
+            import winreg
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            ) as key:
+                value, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
+            return "light" if value else "dark"
+        except OSError:
+            pass
+    return "dark"
 # Темы с тёмным фоном: для них включается тёмный заголовок окна.
 THEME_DARK = frozenset({"dark", "nord", "dracula", "gruvbox"})
 
@@ -308,6 +328,8 @@ THEME_DARK = frozenset({"dark", "nord", "dracula", "gruvbox"})
 def theme_from_settings(settings: "LookupSettings") -> str:
     """Определяет тему с учётом настроек старых версий."""
     theme = (getattr(settings, "theme", "") or "").strip().lower()
+    if theme == "system":
+        return system_theme()
     if theme in THEMES:
         return theme
     return "dark" if getattr(settings, "dark_theme", True) else "light"
@@ -354,6 +376,9 @@ class DropdownMenu:
         self.window: tk.Toplevel | None = None
         self._menu: tk.Menu | None = None
         self._root_binding: str | None = None
+        self._submenu: "DropdownMenu | None" = None
+        self._parent: "DropdownMenu | None" = None
+        self._hover_job: str | None = None
         self._font = tkfont.Font(
             root=app.root, family=app.family, size=10
         )
@@ -361,8 +386,16 @@ class DropdownMenu:
             root=app.root, family=app.family, size=9
         )
 
-    def post(self, menu: tk.Menu, button: tk.Misc) -> None:
+    def post(
+        self,
+        menu: tk.Menu,
+        button: tk.Misc,
+        parent: "DropdownMenu | None" = None,
+        x: int | None = None,
+        y: int | None = None,
+    ) -> None:
         self.close()
+        self._parent = parent
         self._menu = menu
         palette = self.app.palette
 
@@ -395,6 +428,14 @@ class DropdownMenu:
             if kind == "separator":
                 entries.append(("separator", index, "", ""))
                 continue
+            if kind == "cascade":
+                entries.append((
+                    "cascade", index, menu.entrycget(index, "label") + "  ▸", ""
+                ))
+                max_text = max(
+                    max_text, font.measure(menu.entrycget(index, "label") + "  ▸")
+                )
+                continue
             label = menu.entrycget(index, "label")
             accel = ""
             try:
@@ -421,7 +462,7 @@ class DropdownMenu:
             max_text = max(max_text, font.measure(text))
             max_accel = max(max_accel, accel_font.measure(accel))
 
-        width = max(190, max_text + max_accel + 52)
+        width = max(200, max_text + max_accel + 64)
         for kind, index, text, accel in entries:
             if kind == "separator":
                 tk.Frame(
@@ -452,40 +493,106 @@ class DropdownMenu:
             for widget in widgets:
                 widget.bind(
                     "<Enter>",
-                    lambda _event, ws=widgets: self._hover(ws, True),
+                    lambda _event, ws=widgets, i=index: (
+                        self._hover(ws, True),
+                        self._schedule_submenu(i, ws),
+                    ),
                 )
                 widget.bind(
                     "<Leave>",
-                    lambda _event, ws=widgets: self._hover(ws, False),
+                    lambda _event, ws=widgets: (
+                        self._hover(ws, False),
+                        self._cancel_hover(),
+                    ),
                 )
                 widget.bind(
                     "<Button-1>",
-                    lambda _event, target=index: self._invoke(target),
+                    lambda _event, i=index, ws=widgets, k=kind: (
+                        self._open_submenu(i, ws) if k == "cascade"
+                        else self._invoke(i)
+                    ),
                 )
 
         window.update_idletasks()
         height = window.winfo_reqheight()
         screen_w = window.winfo_screenwidth()
         screen_h = window.winfo_screenheight()
-        x = button.winfo_rootx()
-        y = button.winfo_rooty() + button.winfo_height()
-        if x + width > screen_w:
-            x = max(0, screen_w - width - 4)
-        if y + height > screen_h:
-            y = max(0, button.winfo_rooty() - height)
-        window.geometry(f"{width}x{height}+{x}+{y}")
+        base_x = x if x is not None else button.winfo_rootx()
+        base_y = y if y is not None else button.winfo_rooty() + button.winfo_height()
+        if base_x + width > screen_w:
+            base_x = max(0, screen_w - width - 4)
+        if base_y + height > screen_h:
+            base_y = max(0, base_y - height)
+        window.geometry(f"{width}x{height}+{base_x}+{base_y}")
         window.deiconify()
         window.lift()
-        try:
-            window.focus_force()
-        except tk.TclError:
-            pass
+        if parent is None:
+            try:
+                window.focus_force()
+            except tk.TclError:
+                pass
 
-        window.bind("<Escape>", lambda _event: self.close())
-        window.bind("<FocusOut>", lambda _event: self.close())
-        self._root_binding = self.app.root.bind(
-            "<Button-1>", lambda _event: self.close(), add="+"
+        window.bind("<Escape>", lambda _event: self._close_all())
+        window.bind(
+            "<FocusOut>",
+            lambda _event: (
+                None if self._submenu is not None and self._submenu.window is not None
+                else self._close_all()
+            ),
         )
+        self._root_binding = self.app.root.bind(
+            "<Button-1>", lambda _event: self._close_all(), add="+"
+        )
+
+    def _activate(self, index: int) -> None:
+        if self._menu is not None and self._menu.type(index) == "cascade":
+            return
+        self._invoke(index)
+
+    def _schedule_submenu(self, index: int, widgets: list[tk.Widget]) -> None:
+        self._cancel_hover()
+        if self._menu is None or self._menu.type(index) != "cascade":
+            return
+        self._hover_job = self.app.root.after(
+            180, lambda: self._open_submenu(index, widgets)
+        )
+
+    def _cancel_hover(self) -> None:
+        if self._hover_job is not None:
+            try:
+                self.app.root.after_cancel(self._hover_job)
+            except tk.TclError:
+                pass
+            self._hover_job = None
+
+    def _open_submenu(self, index: int, widgets: list[tk.Widget]) -> None:
+        self._cancel_hover()
+        if self._menu is None or self.window is None:
+            return
+        try:
+            sub = self._menu.entrycget(index, "menu")
+        except tk.TclError:
+            return
+        if not sub:
+            return
+        if isinstance(sub, str):
+            sub = self.app.root.nametowidget(sub)
+        if self._submenu is not None and self._submenu.window is not None:
+            self._submenu.close()
+        anchor = widgets[0]
+        submenu = DropdownMenu(self.app)
+        submenu.post(
+            sub, anchor, parent=self,
+            x=anchor.winfo_rootx() + anchor.winfo_width(),
+            y=anchor.winfo_rooty(),
+        )
+        self._submenu = submenu
+
+    def _close_all(self) -> None:
+        if self._parent is not None:
+            self._parent._close_all()
+        else:
+            self.close()
 
     def _hover(self, widgets: list[tk.Widget], active: bool) -> None:
         palette = self.app.palette
@@ -517,8 +624,13 @@ class DropdownMenu:
                 pass
 
     def close(self) -> None:
+        self._cancel_hover()
+        submenu, self._submenu = self._submenu, None
+        if submenu is not None:
+            submenu.close()
         window, self.window = self.window, None
         self._menu = None
+        self._parent = None
         if window is not None:
             try:
                 window.destroy()
@@ -636,8 +748,8 @@ def band_from_freq(freq) -> str:
 
 
 COMPASS_POINTS = (
-    tr("С"), tr("ССВ"), tr("СВ"), tr("ВСВ"), tr("В"), tr("ВЮВ"), tr("ЮВ"), tr("ЮЮВ"),
-    tr("Ю"), tr("ЮЮЗ"), tr("ЮЗ"), tr("ЗЮЗ"), tr("З"), tr("ЗСЗ"), tr("СЗ"), tr("ССЗ"),
+    "С", "ССВ", "СВ", "ВСВ", "В", "ВЮВ", "ЮВ", "ЮЮВ",
+    "Ю", "ЮЮЗ", "ЮЗ", "ЗЮЗ", "З", "ЗСЗ", "СЗ", "ССЗ",
 )
 
 
@@ -694,7 +806,7 @@ def bearing_deg(
 def compass_point(bearing: float) -> str:
     """Название направления по 16 румбам."""
     index = int((bearing % 360 + 11.25) // 22.5) % 16
-    return COMPASS_POINTS[index]
+    return tr(COMPASS_POINTS[index])
 
 
 def format_distance(km: float) -> str:
@@ -2230,10 +2342,10 @@ def read_text_file(path: str | Path) -> str:
 
 CALLBOOK_FIELDS = ("name", "qth", "grid", "country")
 FIELD_TITLES = {
-    "name": tr("Имя"),
+    "name": "Имя",
     "qth": "QTH",
-    "grid": tr("QTH-локатор"),
-    "country": tr("Страна"),
+    "grid": "QTH-локатор",
+    "country": "Страна",
 }
 
 MONTHS_RU = {
@@ -2325,7 +2437,11 @@ class LookupSettings:
     cluster_hide_own: bool = False
     dark_theme: bool = True
     theme: str = ""
+    ui_scale: int = 100
     language: str = "ru"
+    map_geometry: str = ""
+    stats_geometry: str = ""
+    contest_geometry: str = ""
     my_callsign: str = ""
     my_qth: str = ""
     my_grid: str = ""
@@ -5517,6 +5633,19 @@ class LogbookDB:
         ).fetchall()
         return [dict(row) for row in rows]
 
+    def callsign_suggestions(self, prefix: str, limit: int = 8) -> list[str]:
+        """Недавние позывные из лога по префиксу для автодополнения."""
+        prefix = (prefix or "").strip().upper()
+        if len(prefix) < 2:
+            return []
+        rows = self.conn.execute(
+            "SELECT callsign FROM qso WHERE UPPER(callsign) LIKE ?"
+            " GROUP BY UPPER(callsign) ORDER BY MAX(qso_date) DESC,"
+            " MAX(time_on) DESC LIMIT ?",
+            (prefix + "%", int(limit)),
+        ).fetchall()
+        return [str(row[0]).strip().upper() for row in rows if row[0]]
+
     def worked_summary(self, callsign: str) -> dict:
         """Сводка предыдущих QSO с позывным (включая базовый без '/...').
 
@@ -5788,26 +5917,26 @@ class LogbookDB:
 # Демонстрационные связи: (дней назад, время UTC, позывной, диапазон, мода,
 # RST передан, RST принят, имя, QTH, локатор, страна, мощность, комментарий)
 DEMO_QSOS = [
-    (1, "08:12", "R1ABC", "20m", "FT8", "599", "599", tr("Иван"), tr("Москва"), "KO85", tr("Россия"), tr("100 Вт"), tr("Стабильный сигнал, -08 дБ")),
-    (2, "16:40", "DL1ABC", "40m", "SSB", "59", "58", "Hans", tr("Берлин"), "JO62", tr("Германия"), tr("100 Вт"), tr("Хорошее прохождение")),
-    (4, "05:25", "K1JT", "20m", "FT8", "599", "599", "Joe", tr("Принстон"), "FN20", tr("США"), tr("50 Вт"), tr("Автор WSJT-X")),
-    (5, "21:03", "JA1XYZ", "15m", "CW", "599", "579", "Ken", tr("Токио"), "PM95", tr("Япония"), tr("100 Вт"), tr("Долгий путь")),
-    (7, "12:18", "RW4AA", "10m", "SSB", "59", "59", tr("Алексей"), tr("Самара"), "LO53", tr("Россия"), tr("100 Вт"), ""),
-    (8, "18:55", "SP9XXX", "80m", "SSB", "59", "57", "Piotr", tr("Краков"), "JO90", tr("Польша"), tr("100 Вт"), tr("Небольшой QSB")),
-    (9, "06:47", "F5ABC", "30m", "CW", "599", "599", "Jean", tr("Лион"), "JN25", tr("Франция"), tr("50 Вт"), "QRP"),
-    (11, "14:30", "I2XYZ", "17m", "FT4", "599", "599", "Marco", tr("Милан"), "JN45", tr("Италия"), tr("50 Вт"), ""),
-    (12, "09:10", "OH2BH", "12m", "CW", "599", "599", "Martti", tr("Хельсинки"), "KP20", tr("Финляндия"), tr("100 Вт"), tr("Классика")),
-    (14, "19:22", "LZ1AA", "160m", "CW", "599", "559", "Georgi", tr("София"), "KN12", tr("Болгария"), tr("100 Вт"), tr("Ночная связь")),
-    (15, "07:05", "RA0QQ", "20m", "SSB", "59", "58", tr("Олег"), tr("Иркутск"), "OO22", tr("Россия"), tr("100 Вт"), ""),
-    (16, "22:40", "UB3ABC", "2m", "FM", "59", "59", tr("Дмитрий"), tr("Тула"), "KO84", tr("Россия"), tr("50 Вт"), tr("Через репитер")),
-    (18, "11:15", "EA4DD", "15m", "FT8", "599", "599", "Carlos", tr("Мадрид"), "IN80", tr("Испания"), tr("100 Вт"), ""),
-    (19, "20:08", "PY2XX", "10m", "SSB", "59", "57", "Paulo", tr("Сан-Паулу"), "GG66", tr("Бразилия"), tr("100 Вт"), tr("Громко")),
-    (21, "04:50", "VK3ZZ", "20m", "FT8", "599", "599", "Bill", tr("Мельбурн"), "QF22", tr("Австралия"), tr("100 Вт"), tr("Редкое открытие")),
-    (23, "17:37", "UA9MA", "40m", "CW", "599", "599", tr("Сергей"), tr("Омск"), "MO64", tr("Россия"), tr("100 Вт"), ""),
-    (25, "13:02", "YO3BBB", "6m", "SSB", "59", "55", "Andrei", tr("Бухарест"), "KN34", tr("Румыния"), tr("50 Вт"), tr("Спорадик E")),
-    (26, "10:44", "4X1AA", "17m", "FT8", "599", "599", "David", tr("Тель-Авив"), "KM72", tr("Израиль"), tr("100 Вт"), ""),
-    (28, "23:11", "ZL1AA", "80m", "CW", "599", "579", "John", tr("Окленд"), "RF73", tr("Новая Зеландия"), tr("100 Вт"), "Long path"),
-    (30, "15:26", "UA3XYZ", "20m", "RTTY", "599", "599", tr("Николай"), tr("Калуга"), "KO84", tr("Россия"), tr("100 Вт"), ""),
+    (1, "08:12", "R1ABC", "20m", "FT8", "599", "599", "Иван", "Москва", "KO85", "Россия", "100 Вт", "Стабильный сигнал, -08 дБ"),
+    (2, "16:40", "DL1ABC", "40m", "SSB", "59", "58", "Hans", "Берлин", "JO62", "Германия", "100 Вт", "Хорошее прохождение"),
+    (4, "05:25", "K1JT", "20m", "FT8", "599", "599", "Joe", "Принстон", "FN20", "США", "50 Вт", "Автор WSJT-X"),
+    (5, "21:03", "JA1XYZ", "15m", "CW", "599", "579", "Ken", "Токио", "PM95", "Япония", "100 Вт", "Долгий путь"),
+    (7, "12:18", "RW4AA", "10m", "SSB", "59", "59", "Алексей", "Самара", "LO53", "Россия", "100 Вт", ""),
+    (8, "18:55", "SP9XXX", "80m", "SSB", "59", "57", "Piotr", "Краков", "JO90", "Польша", "100 Вт", "Небольшой QSB"),
+    (9, "06:47", "F5ABC", "30m", "CW", "599", "599", "Jean", "Лион", "JN25", "Франция", "50 Вт", "QRP"),
+    (11, "14:30", "I2XYZ", "17m", "FT4", "599", "599", "Marco", "Милан", "JN45", "Италия", "50 Вт", ""),
+    (12, "09:10", "OH2BH", "12m", "CW", "599", "599", "Martti", "Хельсинки", "KP20", "Финляндия", "100 Вт", "Классика"),
+    (14, "19:22", "LZ1AA", "160m", "CW", "599", "559", "Georgi", "София", "KN12", "Болгария", "100 Вт", "Ночная связь"),
+    (15, "07:05", "RA0QQ", "20m", "SSB", "59", "58", "Олег", "Иркутск", "OO22", "Россия", "100 Вт", ""),
+    (16, "22:40", "UB3ABC", "2m", "FM", "59", "59", "Дмитрий", "Тула", "KO84", "Россия", "50 Вт", "Через репитер"),
+    (18, "11:15", "EA4DD", "15m", "FT8", "599", "599", "Carlos", "Мадрид", "IN80", "Испания", "100 Вт", ""),
+    (19, "20:08", "PY2XX", "10m", "SSB", "59", "57", "Paulo", "Сан-Паулу", "GG66", "Бразилия", "100 Вт", "Громко"),
+    (21, "04:50", "VK3ZZ", "20m", "FT8", "599", "599", "Bill", "Мельбурн", "QF22", "Австралия", "100 Вт", "Редкое открытие"),
+    (23, "17:37", "UA9MA", "40m", "CW", "599", "599", "Сергей", "Омск", "MO64", "Россия", "100 Вт", ""),
+    (25, "13:02", "YO3BBB", "6m", "SSB", "59", "55", "Andrei", "Бухарест", "KN34", "Румыния", "50 Вт", "Спорадик E"),
+    (26, "10:44", "4X1AA", "17m", "FT8", "599", "599", "David", "Тель-Авив", "KM72", "Израиль", "100 Вт", ""),
+    (28, "23:11", "ZL1AA", "80m", "CW", "599", "579", "John", "Окленд", "RF73", "Новая Зеландия", "100 Вт", "Long path"),
+    (30, "15:26", "UA3XYZ", "20m", "RTTY", "599", "599", "Николай", "Калуга", "KO84", "Россия", "100 Вт", ""),
 ]
 
 
@@ -5888,11 +6017,13 @@ class WorkedIndicator:
         variables: dict[str, tk.StringVar],
         palette: dict[str, str],
         font: tuple | None = None,
+        entry: tk.Widget | None = None,
     ) -> None:
         self.master = master
         self.db = db
         self.vars = variables
         self.palette = palette
+        self.entry = entry
         self._job: str | None = None
         self.label = tk.Label(
             master, text="", anchor="w", justify="left",
@@ -5934,6 +6065,7 @@ class WorkedIndicator:
         call = clean_callsign(self.vars["callsign"].get())
         if not valid_callsign(call):
             self.label.configure(text="", foreground=self.palette["muted"])
+            self._set_entry_color(self.palette["fg"])
             return
 
         summary = self.db.worked_summary(call)
@@ -5943,8 +6075,31 @@ class WorkedIndicator:
             for field in ("band", "mode", "country", "grid", "awards")
         }
         text, kind = describe_worked(summary, known, current, call)
-        color = self.palette["accent"] if kind == "new" else self.palette["muted"]
+        last = summary.get("last") or {}
+        duplicate = bool(
+            last
+            and last.get("qso_date") == today_iso()
+            and last.get("band") == current["band"]
+            and last.get("mode") == current["mode"]
+        )
+        if duplicate:
+            text = (text + " · " + tr("возможный дубль")).strip(" ·")
+        color = (
+            self.palette["error"] if duplicate else
+            self.palette["accent"] if kind == "new" else self.palette["muted"]
+        )
         self.label.configure(text=text, foreground=color)
+        self._set_entry_color(
+            self.palette["error"] if duplicate else self.palette["fg"]
+        )
+
+    def _set_entry_color(self, color: str) -> None:
+        if self.entry is None:
+            return
+        try:
+            self.entry.configure(foreground=color)
+        except tk.TclError:
+            pass
 
     def apply_theme(self, palette: dict[str, str]) -> None:
         self.palette = palette
@@ -6053,7 +6208,7 @@ class QsoForm(ttk.Frame):
 
         self.worked = WorkedIndicator(
             self.callsign_cell, self.db, self.vars, palette,
-            font=(self.app.family, 9),
+            font=(self.app.family, 9), entry=self.callsign_entry,
         )
         self.worked.label.pack(fill="x", pady=(2, 0))
 
@@ -6089,14 +6244,36 @@ class QsoForm(ttk.Frame):
         fields.pack(fill="x")
         var = tk.StringVar()
         self.vars["callsign"] = var
-        entry = ttk.Entry(fields, textvariable=var, width=14)
+        entry = ttk.Combobox(
+            fields, textvariable=var, width=14, values=()
+        )
         entry.pack(side="left", fill="x", expand=True)
         entry.bind("<Return>", self._on_save_shortcut)
+        entry.bind("<KeyRelease>", self._on_callsign_type)
+        entry.bind("<<ComboboxSelected>>", self._on_callsign_pick)
         self.lookup_button = ttk.Button(
             fields, text=tr("Найти"), width=7, command=self.lookup_callsign
         )
         self.lookup_button.pack(side="left", padx=(6, 0))
         return entry
+
+    def _on_callsign_type(self, _event=None) -> None:
+        """Подсказка позывных из собственного лога при наборе."""
+        prefix = self.vars["callsign"].get().strip().upper()
+        self.callsign_entry["values"] = self.db.callsign_suggestions(prefix)
+
+    def _on_callsign_pick(self, _event=None) -> None:
+        """При выборе позывного подставить известные данные из последнего QSO."""
+        call = self.vars["callsign"].get().strip().upper()
+        rows = self.db.recent_callsign(call, limit=1)
+        if not rows:
+            return
+        last = rows[0]
+        for field in ("name", "qth", "grid", "country"):
+            var = self.vars.get(field)
+            value = str(last.get(field) or "")
+            if var is not None and value and not var.get().strip():
+                var.set(value)
 
     def _add_field(
         self,
@@ -6380,7 +6557,7 @@ class QsoForm(ttk.Frame):
             return
 
         replace = [
-            FIELD_TITLES.get(key, key)
+            tr(FIELD_TITLES.get(key, key))
             for key, value in found.items()
             if self.vars[key].get().strip()
             and self.vars[key].get().strip().casefold() != value.casefold()
@@ -6476,7 +6653,7 @@ class QsoForm(ttk.Frame):
             found["mode"] = state.log_mode
 
         replace = [
-            FIELD_TITLES.get(key, key)
+            tr(FIELD_TITLES.get(key, key))
             for key, value in found.items()
             if self.vars[key].get().strip()
             and self.vars[key].get().strip().casefold() != value.casefold()
@@ -6544,17 +6721,17 @@ class RadioLogApp:
     """Главное окно журнала."""
 
     COLUMNS = [
-        ("qso_date", tr("Дата"), 92, "center", False),
-        ("time_on", tr("Время"), 58, "center", False),
-        ("callsign", tr("Позывной"), 100, "w", True),
-        ("band", tr("Диапазон"), 72, "center", False),
-        ("freq", tr("Частота"), 80, "center", False),
-        ("mode", tr("Мода"), 66, "center", False),
+        ("qso_date", "Дата", 92, "center", False),
+        ("time_on", "Время", 58, "center", False),
+        ("callsign", "Позывной", 100, "w", True),
+        ("band", "Диапазон", 72, "center", False),
+        ("freq", "Частота", 80, "center", False),
+        ("mode", "Мода", 66, "center", False),
         ("qsl", "QSL", 42, "center", False),
         ("rst", "RST", 70, "center", False),
-        ("name", tr("Имя"), 100, "w", True),
+        ("name", "Имя", 100, "w", True),
         ("qth", "QTH", 125, "w", True),
-        ("country", tr("Страна"), 105, "w", True),
+        ("country", "Страна", 105, "w", True),
     ]
 
     def __init__(self, root: tk.Tk, db_path: str | Path) -> None:
@@ -6565,6 +6742,10 @@ class RadioLogApp:
         self.language_var = tk.StringVar(value=get_language())
         apply_profile(self.settings, self.settings.active_profile)
         self.callbook = Callbook(self.settings)
+        self.theme_name = (
+            self.settings.theme
+            if self.settings.theme in THEME_ORDER else "dark"
+        )
         self.theme = theme_from_settings(self.settings)
         self.dark_theme = self.theme in THEME_DARK
         self.palette = THEMES[self.theme]
@@ -6708,9 +6889,21 @@ class RadioLogApp:
                 pass
             self._apply_option_database(palette)
 
+        scale = max(50, min(200, int(getattr(self.settings, "ui_scale", 100))))
+        try:
+            dpi_scale = self.root.winfo_fpixels("1i") / 72.0
+            self.root.tk.call("tk", "scaling", dpi_scale * scale / 100.0)
+        except (tk.TclError, ZeroDivisionError):
+            pass
+
         base = tkfont.nametofont("TkDefaultFont")
         base.configure(size=10)
         self.family = base.actual("family")
+        for label in getattr(self, "status_indicators", {}).values():
+            try:
+                label.configure(background=palette["bg"])
+            except tk.TclError:
+                pass
         row_height = base.metrics("linespace") + 8
 
         self.root.configure(background=palette["bg"])
@@ -7110,10 +7303,11 @@ class RadioLogApp:
 
     def set_theme(self, theme: str) -> None:
         """Включает выбранную тему и запоминает её."""
-        if theme not in THEMES:
+        if theme not in THEME_ORDER:
             theme = "dark"
-        self.theme = theme
-        self.dark_theme = theme in THEME_DARK
+        self.theme_name = theme
+        self.theme = system_theme() if theme == "system" else theme
+        self.dark_theme = self.theme in THEME_DARK
         try:
             self.theme_var.set(theme)
         except AttributeError:
@@ -7138,6 +7332,15 @@ class RadioLogApp:
             index = 0
         self.set_theme(THEME_ORDER[(index + 1) % len(THEME_ORDER)])
 
+    def restart_app(self) -> None:
+        """Корректно закрывает журнал и запускает новую копию."""
+        self.on_close()
+        try:
+            os.execv(sys.executable, [sys.executable] + list(sys.argv))
+        except OSError:
+            subprocess.Popen([sys.executable] + list(sys.argv))
+            raise SystemExit(0)
+
     def change_language(self, code: str) -> None:
         """Сохраняет язык интерфейса и перезапускает журнал."""
         code = code if code in LANGUAGES else "ru"
@@ -7146,19 +7349,24 @@ class RadioLogApp:
         self.settings.language = code
         self.settings.save()
         set_language(code)
-        self.on_close()
-        try:
-            os.execv(sys.executable, [sys.executable] + list(sys.argv))
-        except OSError:
-            subprocess.Popen([sys.executable] + list(sys.argv))
-            raise SystemExit(0)
+        self.restart_app()
+
+    def change_scale(self, percent: int) -> None:
+        """Сохраняет масштаб интерфейса и перезапускает журнал."""
+        percent = int(percent) if int(percent) in UI_SCALES else 100
+        if percent == self.settings.ui_scale:
+            return
+        self.settings.ui_scale = percent
+        self.settings.save()
+        self.restart_app()
 
     def _init_variables(self) -> None:
-        self.theme_var = tk.StringVar(value=self.theme)
+        self.theme_var = tk.StringVar(value=self.theme_name)
+        self.scale_var = tk.IntVar(value=self.settings.ui_scale)
         self.search_var = tk.StringVar()
-        self.band_var = tk.StringVar(value=ALL)
-        self.mode_var = tk.StringVar(value=ALL)
-        self.qsl_var = tk.StringVar(value=ALL)
+        self.band_var = tk.StringVar(value=tr(ALL))
+        self.mode_var = tk.StringVar(value=tr(ALL))
+        self.qsl_var = tk.StringVar(value=tr(ALL))
         self.date_from_var = tk.StringVar()
         self.date_to_var = tk.StringVar()
 
@@ -7227,8 +7435,9 @@ class RadioLogApp:
             command=self.cycle_theme,
         )
         view_menu.add_separator()
+        lang_menu = tk.Menu(view_menu, tearoff=0)
         for code, title in LANGUAGES.items():
-            view_menu.add_radiobutton(
+            lang_menu.add_radiobutton(
                 label=(
                     tr("Язык: Русский")
                     if code == "ru" else tr("Language: English")
@@ -7237,7 +7446,19 @@ class RadioLogApp:
                 value=code,
                 command=lambda value=code: self.change_language(value),
             )
-        self.lang_menu = view_menu
+        view_menu.add_cascade(label=tr("Язык / Language"), menu=lang_menu)
+        self.lang_menu = lang_menu
+
+        scale_menu = tk.Menu(view_menu, tearoff=0)
+        for percent in UI_SCALES:
+            scale_menu.add_radiobutton(
+                label=f"{percent} %",
+                variable=self.scale_var,
+                value=percent,
+                command=lambda value=percent: self.change_scale(value),
+            )
+        view_menu.add_cascade(label=tr("Масштаб интерфейса"), menu=scale_menu)
+        self.scale_menu = scale_menu
 
         tools_menu = tk.Menu(self.root, tearoff=0)
         tools_menu.add_command(
@@ -7520,7 +7741,7 @@ class RadioLogApp:
                 stretch=stretch, anchor=anchor,
             )
             self.tree.heading(
-                key, text=title,
+                key, text=tr(title),
                 anchor="center" if anchor == "center" else "w",
                 command=lambda column=key: self.sort_by(column),
             )
@@ -7659,23 +7880,29 @@ class RadioLogApp:
         self._separators.append(status_separator)
         self.count_label = ttk.Label(bar, text="", style="Hint.TLabel")
         self.count_label.pack(side="left")
-        self.phone_label = ttk.Label(
-            bar, text=tr("Телефон: выключен"), style="Hint.TLabel"
-        )
-        self.phone_label.pack(side="right", padx=(0, 12))
-        self.udp_label = ttk.Label(
-            bar, text=tr("UDP: выключен"), style="Hint.TLabel"
-        )
-        self.udp_label.pack(side="right", padx=(0, 12))
-        self.cluster_label = ttk.Label(
-            bar, text=tr("Кластер: выключен"), style="Hint.TLabel"
-        )
-        self.cluster_label.pack(side="right", padx=(0, 12))
-        self.rig_label = ttk.Label(
-            bar, text=f"{self._rig_short_name()}{tr(KEYS[688])}",
-            style="Hint.TLabel",
-        )
-        self.rig_label.pack(side="right")
+        self.status_indicators = {}
+        for key, initial, method in (
+            ("phone", tr("Телефон: выключен"), "toggle_phone_sync"),
+            ("udp", tr("UDP: выключен"), "toggle_udp"),
+            ("cluster", tr("Кластер: выключен"), "toggle_cluster"),
+            ("rig", f"{self._rig_short_name()}{tr(KEYS[688])}", "toggle_rig"),
+        ):
+            label = tk.Label(
+                bar, text="○ " + initial,
+                background=self.palette["bg"],
+                foreground=self.palette["muted"],
+                cursor="hand2",
+            )
+            label.pack(side="right", padx=(0, 12))
+            label.bind(
+                "<Button-1>",
+                lambda _event, name=method: getattr(self, name)()
+            )
+            self.status_indicators[key] = label
+        self.phone_label = self.status_indicators["phone"]
+        self.udp_label = self.status_indicators["udp"]
+        self.cluster_label = self.status_indicators["cluster"]
+        self.rig_label = self.status_indicators["rig"]
 
     def _set_sash(self) -> None:
         try:
@@ -7703,6 +7930,7 @@ class RadioLogApp:
         self.root.bind("<Control-Shift-C>", self._accel_export_csv)
         self.root.bind("<Control-d>", self._accel_theme)
         self.root.bind("<Control-k>", self._accel_cluster)
+        self.root.bind("<Control-p>", self._accel_quick)
         self.root.bind("<F1>", self._accel_manual)
         self.root.bind("<F5>", self._accel_refresh)
         self.root.bind(
@@ -7745,6 +7973,7 @@ class RadioLogApp:
                73: self._accel_import,  # I
                 68: self._accel_theme,   # D
                 75: self._accel_cluster, # K
+                80: self._accel_quick,   # P
             }
         action = actions.get(event.keycode)
         if action is None:
@@ -7757,6 +7986,10 @@ class RadioLogApp:
 
     def _accel_cluster(self, _event=None):
         self.show_cluster()
+        return "break"
+
+    def _accel_quick(self, _event=None):
+        self.show_quick_actions()
         return "break"
 
     def _accel_edit(self, _event=None):
@@ -7945,12 +8178,11 @@ class RadioLogApp:
         return sorted(rows, key=key, reverse=self._sort_desc)
 
     def _update_headings(self) -> None:
-        arrows = {key: title for key, title, _w, _a, _s in self.COLUMNS}
         for key, title, _width, _anchor, _stretch in self.COLUMNS:
             marker = ""
             if key == self._sort_col:
                 marker = " ▼" if self._sort_desc else " ▲"
-            self.tree.heading(key, text=arrows[key] + marker)
+            self.tree.heading(key, text=tr(title) + marker)
 
     def sort_by(self, column: str) -> None:
         if self._sort_col == column:
@@ -8365,9 +8597,9 @@ class RadioLogApp:
 
     def reset_filters(self) -> None:
         self.search_var.set("")
-        self.band_var.set(ALL)
-        self.mode_var.set(ALL)
-        self.qsl_var.set(ALL)
+        self.band_var.set(tr(ALL))
+        self.mode_var.set(tr(ALL))
+        self.qsl_var.set(tr(ALL))
         self.date_from_var.set("")
         self.date_to_var.set("")
         self.refresh()
@@ -8738,15 +8970,36 @@ class RadioLogApp:
                 "mode": mode,
                 "rst_sent": rst_sent,
                 "rst_recv": rst_recv,
-                "name": name,
-                "qth": qth,
+                "name": tr(name),
+                "qth": tr(qth),
                 "grid": grid,
-                "country": country,
+                "country": tr(country),
                 "power": power,
-                "comment": comment,
+                "comment": tr(comment),
             }))
         self.db.add_many(qsos)
         self.refresh()
+
+    def _restore_window_geometry(self, key: str, window: tk.Toplevel) -> None:
+        """Восстанавливает размер/позицию окна и запоминает их при закрытии."""
+        attr = f"{key}_geometry"
+        saved = str(getattr(self.settings, attr, "") or "")
+        if saved:
+            try:
+                window.geometry(saved)
+            except tk.TclError:
+                pass
+
+        def on_destroy(event: tk.Event) -> None:
+            if event.widget is not window:
+                return
+            try:
+                setattr(self.settings, attr, window.geometry())
+                self.settings.save()
+            except (tk.TclError, OSError):
+                pass
+
+        window.bind("<Destroy>", on_destroy)
 
     def show_stats(self) -> None:
         if self.stats_window is not None and self.stats_window.winfo_exists():
@@ -8755,6 +9008,7 @@ class RadioLogApp:
             self.stats_window.focus_set()
             return
         self.stats_window = StatsWindow(self)
+        self._restore_window_geometry("stats", self.stats_window)
 
     def show_map(self) -> None:
         """Открывает карту с выбранным или последним QSO."""
@@ -8773,6 +9027,7 @@ class RadioLogApp:
             self.map_window.focus_set()
             return
         self.map_window = MapWindow(self, qso)
+        self._restore_window_geometry("map", self.map_window)
 
     def _open_propagation(self, target_grid: str = "") -> None:
         """Открыть прогноз с подстановкой сводки журнала и своего QTH."""
@@ -9143,15 +9398,29 @@ class RadioLogApp:
         if self.rig.connected:
             self._autofill_from_rig(self.rig.current_state())
 
-    # -- приём QSO по UDP (WSJT-X / JTDX) ----------------------------------
-    def _set_udp_status(self, text: str, error: bool = False) -> None:
+    def _set_indicator(
+        self, key: str, text: str, active: bool, error: bool = False
+    ) -> None:
+        """Цветная точка и кликабельный индикатор в строке состояния."""
+        label = self.status_indicators.get(key)
+        if label is None:
+            return
+        color = (
+            self.palette["error"] if error else
+            self.palette["accent"] if active else self.palette["muted"]
+        )
         try:
-            self.udp_label.configure(
-                text=text,
-                style="Error.TLabel" if error else "Hint.TLabel",
+            label.configure(
+                text=("● " if active else "○ ") + text,
+                foreground=color,
+                background=self.palette["bg"],
             )
         except tk.TclError:
             pass
+
+    # -- приём QSO по UDP (WSJT-X / JTDX) ----------------------------------
+    def _set_udp_status(self, text: str, error: bool = False) -> None:
+        self._set_indicator("udp", text, self.udp.active, error)
 
     def _update_udp_menu(self) -> None:
         try:
@@ -9229,13 +9498,7 @@ class RadioLogApp:
 
     # -- приём полевых QSO с телефона по Wi-Fi ------------------------------
     def _set_phone_status(self, text: str, error: bool = False) -> None:
-        try:
-            self.phone_label.configure(
-                text=text,
-                style="Error.TLabel" if error else "Hint.TLabel",
-            )
-        except tk.TclError:
-            pass
+        self._set_indicator("phone", text, self.phone_server.active, error)
 
     def _update_phone_menu(self) -> None:
         try:
@@ -9318,13 +9581,7 @@ class RadioLogApp:
             pass
 
     def _set_cluster_status(self, text: str, error: bool = False) -> None:
-        try:
-            self.cluster_label.configure(
-                text=text,
-                style="Error.TLabel" if error else "Hint.TLabel",
-            )
-        except tk.TclError:
-            pass
+        self._set_indicator("cluster", text, self.cluster.active, error)
 
     def _update_cluster_menu(self) -> None:
         try:
@@ -9626,13 +9883,7 @@ class RadioLogApp:
         return rig_short_name(rig_profile(model))
 
     def _set_rig_status(self, text: str, error: bool = False) -> None:
-        try:
-            self.rig_label.configure(
-                text=text,
-                style="Error.TLabel" if error else "Hint.TLabel",
-            )
-        except tk.TclError:
-            pass
+        self._set_indicator("rig", text, self.rig.connected, error)
 
     def _update_rig_menu(self) -> None:
         try:
@@ -9896,6 +10147,20 @@ class RadioLogApp:
             except tk.TclError:
                 pass
         self._contest_window = ContestWindow(self)
+        self._restore_window_geometry("contest", self._contest_window)
+
+    def show_quick_actions(self) -> None:
+        """Открывает палитру быстрых действий (Ctrl+P)."""
+        window = getattr(self, "_quick_actions", None)
+        if window is not None:
+            try:
+                if window.winfo_exists():
+                    window.lift()
+                    window.focus_set()
+                    return
+            except tk.TclError:
+                pass
+        self._quick_actions = QuickActionsDialog(self)
 
     def show_hotkeys(self) -> None:
         messagebox.showinfo(
@@ -9912,6 +10177,7 @@ class RadioLogApp:
             "Ctrl+Shift+E — экспорт ADIF\n"
             "Ctrl+Shift+C — экспорт CSV\n"
             "Ctrl+D — следующая тема\n"
+            "Ctrl+P — быстрые действия\n"
             "F1 — краткое руководство"),
             parent=self.root,
         )
@@ -10291,7 +10557,7 @@ class QsoDialog(tk.Toplevel):
             found["mode"] = state.log_mode
 
         replace = [
-            FIELD_TITLES.get(key, key)
+            tr(FIELD_TITLES.get(key, key))
             for key, value in found.items()
             if self.vars[key].get().strip()
             and self.vars[key].get().strip().casefold() != value.casefold()
@@ -10424,7 +10690,7 @@ class QsoDialog(tk.Toplevel):
             return
 
         replace = [
-            FIELD_TITLES.get(key, key)
+            tr(FIELD_TITLES.get(key, key))
             for key, value in found.items()
             if self.vars[key].get().strip()
             and self.vars[key].get().strip().casefold() != value.casefold()
@@ -13455,11 +13721,11 @@ class StatsWindow(tk.Toplevel):
     """Окно статистики."""
 
     TABS = [
-        ("band", tr("Диапазоны")),
-        ("mode", tr("Моды")),
-        ("country", tr("Страны")),
-        ("year", tr("По годам")),
-        ("award", tr("Награды")),
+        ("band", "Диапазоны"),
+        ("mode", "Моды"),
+        ("country", "Страны"),
+        ("year", "По годам"),
+        ("award", "Награды"),
     ]
 
     def __init__(self, app: RadioLogApp) -> None:
@@ -13529,7 +13795,7 @@ class StatsWindow(tk.Toplevel):
         ]
         for key, title in self.TABS:
             frame = ttk.Frame(notebook)
-            notebook.add(frame, text=title)
+            notebook.add(frame, text=tr(title))
             if key == "award":
                 tab_columns = [
                     ("name", tr("Награда"), 240),
@@ -13616,10 +13882,10 @@ class ClusterPanel(ttk.Labelframe):
 
     COLUMNS = [
         ("time", "UTC", 44, "center"),
-        ("callsign", tr("Позывной"), 80, "w"),
-        ("freq", tr("МГц"), 56, "center"),
-        ("band", tr("Диап."), 46, "center"),
-        ("status", tr("Статус"), 120, "w"),
+        ("callsign", "Позывной", 80, "w"),
+        ("freq", "МГц", 56, "center"),
+        ("band", "Диап.", 46, "center"),
+        ("status", "Статус", 120, "w"),
     ]
 
     def __init__(self, master: tk.Misc, app: "RadioLogApp") -> None:
@@ -13646,7 +13912,7 @@ class ClusterPanel(ttk.Labelframe):
         stored = (self.app.settings.cluster_band or "").strip().upper()
         initial = (
             tr(CLUSTER_BAND_LABEL) if not stored or stored == CLUSTER_BAND_AUTO
-            else stored if stored in BAND_NAMES else ALL
+            else stored if stored in BAND_NAMES else tr(ALL)
         )
         self.band_var = tk.StringVar(value=initial)
         band_combo = ttk.Combobox(
@@ -13692,7 +13958,7 @@ class ClusterPanel(ttk.Labelframe):
             selectmode="browse",
         )
         for key, title, width, anchor in self.COLUMNS:
-            self.tree.heading(key, text=title)
+            self.tree.heading(key, text=tr(title))
             self.tree.column(
                 key, width=width, anchor=anchor,
                 stretch=(key == "status"),
@@ -14523,6 +14789,35 @@ class GuideWindow(tk.Toplevel):
             "узел может потребовать SSID — журнал добавит его автоматически.")
         )
 
+        heading(tr("20. Интерфейс и автообновление (2.21.3)"))
+        bullet(
+            tr("Ctrl+P — «Быстрые действия»: начните вводить название команды "
+            "и нажмите Enter. Работает в русской и английской раскладке.")
+        )
+        bullet(
+            tr("В нижней строке индикаторы CAT, UDP, Кластер и Телефон "
+            "кликабельны: цветная точка показывает состояние, щелчок "
+            "включает или выключает сервис.")
+        )
+        bullet(
+            tr("Поле позывного автодополняется из вашего лога; при выборе "
+            "подставляются известные имя, QTH, локатор и страна. "
+            "Подозрение на повторную связь сегодня на том же диапазоне и "
+            "моде подсвечивается красным.")
+        )
+        bullet(
+            tr("«Вид → Язык / Language» — русский или английский интерфейс; "
+            "«Вид → Масштаб интерфейса» — 90/100/110/125 %; "
+            "«Системная» тема следует за оформлением Windows. "
+            "Смена языка или масштаба сохраняется и перезапускает журнал.")
+        )
+        bullet(
+            tr("«Справка → Проверить обновления…» скачивает новый EXE напрямую "
+            "по HTTPS, сверяет SHA256 с version.json, сохраняет .exe.bak, "
+            "корректно закрывает журнал, заменяет файл и перезапускает его. "
+            "При ошибке выполняется откат; база и настройки не затрагиваются.")
+        )
+
         heading(tr("Если что-то не работает"))
         bullet(tr("Проверьте интернет и настройки поиска позывных."))
         bullet(tr("Убедитесь, что COM-порт трансивера не занят другой программой."))
@@ -14587,41 +14882,41 @@ class ContestWindow(tk.Toplevel):
 
     LINKS = (
         (
-            tr("QRZ.RU — календарь соревнований"),
+            "QRZ.RU — календарь соревнований",
             QRZ_CONTEST_URL,
-            tr("российские и зарубежные контесты, положения и результаты"),
+            "российские и зарубежные контесты, положения и результаты",
         ),
         (
             "WA7BNM Contest Calendar",
             "https://www.contestcalendar.com/",
-            tr("мировое расписание на 8 дней, 5 недель и 12 месяцев"),
+            "мировое расписание на 8 дней, 5 недель и 12 месяцев",
         ),
         (
             "ARRL Contest Calendar",
             "https://www.arrl.org/contest-calendar",
-            tr("календарь соревнований Американской радиолюбительской лиги"),
+            "календарь соревнований Американской радиолюбительской лиги",
         ),
         (
-            tr("СРР — соревнования на КВ"),
+            "СРР — соревнования на КВ",
             "https://srr.ru/sorevnovaniya/radiosvyaz-na-kv/"
             "tablitsa-sorevnovanij-po-radiosvyazi-kw/",
-            tr("официальная таблица соревнований Союза радиолюбителей России"),
+            "официальная таблица соревнований Союза радиолюбителей России",
         ),
         (
-            tr("СРР — соревнования на УКВ"),
+            "СРР — соревнования на УКВ",
             "https://srr.ru/sorevnovaniya/radiosvyaz-na-ukv/"
             "tablitsa-sorevnovanij-po-radiosvyazi-n/",
-            tr("официальная таблица УКВ-соревнований"),
+            "официальная таблица УКВ-соревнований",
         ),
         (
             "contest.run",
             "https://contest.run/",
-            tr("онлайн-таблица результатов российских соревнований"),
+            "онлайн-таблица результатов российских соревнований",
         ),
         (
             "CQ WW",
             "https://www.cqww.com/",
-            tr("правила и результаты CQ World Wide DX Contest"),
+            "правила и результаты CQ World Wide DX Contest",
         ),
     )
 
@@ -14849,8 +15144,8 @@ class ContestWindow(tk.Toplevel):
             text.insert("end", "•  ", "bullet")
             tag = f"link_{index}"
             self._link_urls[tag] = url
-            text.insert("end", label, ("link", tag))
-            text.insert("end", " — " + description + "\n", "muted")
+            text.insert("end", tr(label), ("link", tag))
+            text.insert("end", " — " + tr(description) + "\n", "muted")
 
         text.insert("end", "\n")
         text.insert("end", tr("Подписка на календарь\n"), "h2")
@@ -14935,6 +15230,37 @@ class ContestWindow(tk.Toplevel):
 # Запуск
 # ---------------------------------------------------------------------------
 
+_INSTANCE_MUTEX = None
+
+
+def _acquire_single_instance() -> bool:
+    """Windows named mutex: не разрешать две копии одного и того же EXE.
+
+    Возвращает False, если экземпляр уже запущен (защищает распаковку
+    PyInstaller onefile от гонок при повторном запуске).
+    """
+    global _INSTANCE_MUTEX
+    if sys.platform != "win32":
+        return True
+    try:
+        target = Path(
+            sys.executable if getattr(sys, "frozen", False) else sys.argv[0]
+        ).resolve()
+        key = hashlib.sha1(str(target).encode("utf-8")).hexdigest()[:16]
+        name = f"Local\\UD6AUO_Instance_{key}"
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.CreateMutexW(None, False, name)
+        if not handle:
+            return True
+        if kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+            kernel32.CloseHandle(handle)
+            return False
+        _INSTANCE_MUTEX = handle
+        return True
+    except Exception:  # noqa: BLE001 - не мешать запуску при сбое API
+        return True
+
+
 def _enable_dpi_awareness() -> None:
     if sys.platform != "win32":
         return
@@ -14956,6 +15282,145 @@ def default_db_path() -> Path:
     return Path(__file__).resolve().with_name(DB_FILENAME)
 
 
+class QuickActionsDialog(tk.Toplevel):
+    """Палитра команд: фильтр по названию и запуск действия по Enter."""
+
+    def __init__(self, app: "RadioLogApp") -> None:
+        super().__init__(app.root)
+        self.app = app
+        self.title(tr("Быстрые действия"))
+        self.resizable(False, False)
+        self.transient(app.root)
+        palette = app.palette
+        self.configure(bg=palette["bg"])
+        frame = tk.Frame(self, bg=palette["bg"], padx=10, pady=10)
+        frame.pack(fill="both", expand=True)
+
+        self.entry = tk.Entry(
+            frame, bg=palette["field"], fg=palette["fg"],
+            insertbackground=palette["fg"], relief="flat",
+            font=(app.family, 11),
+        )
+        self.entry.pack(fill="x")
+        self.entry.focus_set()
+        hint = tk.Label(
+            frame, text=tr("Введите название действия и нажмите Enter"),
+            bg=palette["bg"], fg=palette["muted"], anchor="w",
+        )
+        hint.pack(fill="x", pady=(4, 2))
+
+        list_frame = tk.Frame(frame, bg=palette["bg"])
+        list_frame.pack(fill="both", expand=True)
+        self.listbox = tk.Listbox(
+            list_frame, bg=palette["field"], fg=palette["fg"],
+            selectbackground=palette["select_bg"],
+            selectforeground=palette["select_fg"],
+            activestyle="none", relief="flat", height=12,
+            font=(app.family, 10),
+        )
+        self.listbox.pack(side="left", fill="both", expand=True)
+        scroll = ttk.Scrollbar(list_frame, command=self.listbox.yview)
+        scroll.pack(side="right", fill="y")
+        self.listbox.configure(yscrollcommand=scroll.set)
+
+        self.actions: list[tuple[str, str | Callable]] = self._build_actions()
+        self.filtered = list(self.actions)
+        self._render()
+
+        self.entry.bind("<KeyRelease>", lambda _e: self._filter())
+        self.entry.bind("<Down>", lambda _e: self._move(1))
+        self.entry.bind("<Up>", lambda _e: self._move(-1))
+        self.entry.bind("<Return>", self._run)
+        self.listbox.bind("<Double-Button-1>", self._run)
+        self.bind("<Escape>", lambda _e: self.destroy())
+        self.bind("<FocusOut>", lambda _e: self.destroy())
+        self.update_idletasks()
+        x = app.root.winfo_rootx() + (app.root.winfo_width() - self.winfo_reqwidth()) // 2
+        y = app.root.winfo_rooty() + 80
+        self.geometry(f"+{max(0, x)}+{max(0, y)}")
+        apply_title_bar_theme(self, app.dark_theme)
+
+    def _build_actions(self) -> list[tuple[str, Callable]]:
+        app = self.app
+        items = [
+            ("Новое QSO", "add_qso"),
+            ("Изменить QSO…", "edit_qso"),
+            ("Удалить QSO", "delete_qso"),
+            ("Обновить список", "refresh"),
+            ("Статистика…", "show_stats"),
+            ("Карта и расстояние…", "show_map"),
+            ("Прогноз прохождения (КВ/УКВ)…", "show_propagation"),
+            ("Моя станция…", "show_station_settings"),
+            ("Профили станции…", "show_station_profiles"),
+            ("Настройки поиска позывных…", "show_lookup_settings"),
+            ("Настройки трансивера (CAT)…", "show_g90_settings"),
+            ("Подключить / отключить CAT", "toggle_rig"),
+            ("Настройки JTDX…", lambda: JTDXSettingsDialog(app.root, app.settings)),
+            ("WSJT-X / JTDX UDP: включить / выключить", "toggle_udp"),
+            ("Настройки UDP…", "show_udp_settings"),
+            ("Приём QSO с телефона: включить / выключить", "toggle_phone_sync"),
+            ("Настройки приёма с телефона…", "show_phone_sync_settings"),
+            ("Кластеры…", "show_cluster"),
+            ("DX-кластер: включить / выключить", "toggle_cluster"),
+            ("Настройки DX-кластера…", "show_cluster_settings"),
+            ("Импорт ADIF…", "import_adif"),
+            ("Экспорт в ADIF…", "export_adif"),
+            ("Экспорт в CSV…", "export_csv"),
+            ("Отправить в HamLog.online…", "upload_to_hamlog"),
+            ("Резервная копия базы…", "backup_database"),
+            ("Добавить демо-данные", "load_demo"),
+            ("Следующая тема", "cycle_theme"),
+            ("Краткое руководство", "show_manual"),
+            ("Контесты и соревнования…", "show_contests"),
+            ("Проверить обновления…", lambda: app.check_updates(True)),
+            ("Настройки обновлений…", "show_update_settings"),
+            ("О программе", "show_about"),
+            ("Выход", "on_close"),
+        ]
+        return [(label, command) for label, command in items]
+
+    def _render(self) -> None:
+        self.listbox.delete(0, "end")
+        for label, _command in self.filtered:
+            self.listbox.insert("end", tr(label))
+        if self.filtered:
+            self.listbox.selection_set(0)
+            self.listbox.see(0)
+
+    def _filter(self) -> None:
+        query = self.entry.get().strip().casefold()
+        if not query:
+            self.filtered = list(self.actions)
+        else:
+            self.filtered = [
+                (label, command) for label, command in self.actions
+                if query in tr(label).casefold() or query in label.casefold()
+            ]
+        self._render()
+
+    def _move(self, delta: int) -> str:
+        if not self.filtered:
+            return "break"
+        current = self.listbox.curselection()
+        index = int(current[0]) if current else 0
+        size = len(self.filtered)
+        self.listbox.selection_clear(0, "end")
+        self.listbox.selection_set((index + delta) % size)
+        self.listbox.see((index + delta) % size)
+        return "break"
+
+    def _run(self, _event=None) -> None:
+        selected = self.listbox.curselection()
+        if not selected:
+            return
+        _label, command = self.filtered[int(selected[0])]
+        self.destroy()
+        if isinstance(command, str):
+            getattr(self.app, command)()
+        else:
+            command()
+
+
 def main(argv: list[str] | None = None) -> int:
     args_list = list(sys.argv[1:] if argv is None else argv)
     if "--self-update" in args_list:
@@ -14964,6 +15429,14 @@ def main(argv: list[str] | None = None) -> int:
             return run_updater(args_list[index + 1])
 
     set_language(LookupSettings.load().language)
+    if not _acquire_single_instance():
+        try:
+            ctypes.windll.user32.MessageBoxW(
+                None, tr("Журнал уже запущен."), tr(APP_NAME), 0x40
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        return 0
     parser = argparse.ArgumentParser(description=tr(APP_NAME))
     parser.add_argument(
         "--db", help=tr("путь к файлу базы данных SQLite "

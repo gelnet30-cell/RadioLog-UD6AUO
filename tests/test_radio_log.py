@@ -15,6 +15,7 @@ import tempfile
 import textwrap
 import threading
 import time
+import tkinter as tk
 import types
 import unittest
 from pathlib import Path
@@ -193,8 +194,8 @@ class ValidationTests(unittest.TestCase):
             self.assertEqual(set(palette), keys, name)
             for key, value in palette.items():
                 self.assertRegex(value, r"^#[0-9a-fA-F]{6}$", f"{name}.{key}")
-        self.assertEqual(set(rl.THEME_ORDER), set(rl.THEMES))
-        self.assertEqual(set(rl.THEME_LABELS), set(rl.THEMES))
+        self.assertEqual(set(rl.THEME_ORDER) - {"system"}, set(rl.THEMES))
+        self.assertEqual(set(rl.THEME_LABELS), set(rl.THEME_ORDER))
         for name in ("nord", "dracula", "gruvbox"):
             self.assertIn(name, rl.THEME_DARK)
         self.assertNotIn("solarized", rl.THEME_DARK)
@@ -4067,17 +4068,18 @@ class I18nTests(unittest.TestCase):
                 self.assertIn("Help", menu_labels)
                 view = app._menus[2]
                 last = view.index("end")
-                self.assertEqual(view.type(last - 1), "radiobutton")
-                self.assertEqual(view.type(last), "radiobutton")
-                self.assertEqual(view.entrycget(last - 1, "label"), "Language: Russian")
-                self.assertEqual(view.entrycget(last, "label"), "Language: English")
+                self.assertEqual(view.type(last - 1), "cascade")
+                self.assertEqual(view.type(last), "cascade")
+                self.assertEqual(view.entrycget(last - 1, "label"), "Language / Language")
+                self.assertEqual(view.entrycget(last, "label"), "Interface Scale")
                 self.assertEqual(app.language_var.get(), "en")
-                with mock.patch.object(app, "change_language") as change:
-                    button = app.menubar_frame.winfo_children()[2]
-                    app._dropdown.post(view, button)
-                    app._dropdown._invoke(last)
-                    change.assert_called_once_with("en")
-                    app._dropdown.close()
+                lang = app.lang_menu
+                self.assertEqual(lang.entrycget(0, "label"), "Language: Russian")
+                self.assertEqual(lang.entrycget(1, "label"), "Language: English")
+                button = app.menubar_frame.winfo_children()[2]
+                app._dropdown.post(view, button)
+                self.assertEqual(app._dropdown._menu, view)
+                app._dropdown.close()
         finally:
             if app is not None:
                 app.on_close()
@@ -4229,6 +4231,15 @@ class AutoUpdateTests(unittest.TestCase):
         self.assertEqual(exe.read_bytes(), b"OLD")
         popen.assert_not_called()
 
+    def test_single_instance_guard_blocks_second_launch(self):
+        with mock.patch.object(rl.sys, "platform", "win32"), \
+             mock.patch.object(rl.ctypes.windll.kernel32, "CreateMutexW", return_value=123), \
+             mock.patch.object(rl.ctypes.windll.kernel32, "GetLastError", return_value=183), \
+             mock.patch.object(rl.ctypes.windll.kernel32, "CloseHandle"), \
+             mock.patch.object(rl.ctypes.windll.user32, "MessageBoxW") as box:
+            self.assertEqual(rl.main([]), 0)
+            box.assert_called_once()
+
     def test_main_dispatches_self_update_flag(self):
         job = self.dir / "job.json"
         with mock.patch("radio_log.run_updater", return_value=0) as runner:
@@ -4286,6 +4297,120 @@ class AutoUpdateTests(unittest.TestCase):
                 app._update_checking = False
                 app.on_close()
             tmp.cleanup()
+
+
+class GuiEnhancementTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = tk.Tk()
+        self.root.withdraw()
+        self.app = rl.RadioLogApp(
+            self.root, Path(self.tmp.name) / "ui.db"
+        )
+
+    def tearDown(self):
+        self.app.on_close()
+        self.tmp.cleanup()
+        rl.set_language("ru")
+
+    def test_quick_actions_filters_and_runs(self):
+        rl.set_language("en")
+        dialog = self.app.show_quick_actions()
+        dialog = self.app._quick_actions
+        self.assertEqual(dialog.title(), "Quick Actions")
+        dialog.entry.delete(0, "end")
+        dialog.entry.insert(0, "stat")
+        dialog._filter()
+        self.assertEqual(dialog.filtered[0][0], "Статистика…")
+        self.assertEqual(dialog.listbox.get(0), "Statistics…")
+        with mock.patch.object(self.app, "show_stats") as run:
+            dialog._run()
+            run.assert_called_once()
+        self.assertFalse(dialog.winfo_exists())
+
+    def test_status_indicators_are_clickable(self):
+        self.assertEqual(
+            set(self.app.status_indicators), {"phone", "udp", "cluster", "rig"}
+        )
+        self.assertTrue(
+            self.app.udp_label.cget("text").startswith("○ ")
+        )
+        self.app.root.deiconify()
+        self.app.root.update()
+        with mock.patch.object(self.app, "toggle_udp") as toggle:
+            self.app.udp_label.event_generate("<Button-1>")
+            self.app.root.update()
+            toggle.assert_called_once()
+
+    def test_callsign_autocomplete_and_duplicate_highlight(self):
+        today = rl.today_iso()
+        self.app.db.add({
+            "qso_date": today, "time_on": "10:00", "callsign": "R1ABC",
+            "band": "20m", "mode": "SSB", "name": "Ivan", "qth": "Moscow",
+            "grid": "KO85", "country": "Russia",
+        })
+        form = self.app.qso_form
+        form.vars["callsign"].set("R1A")
+        self.assertIn("R1ABC", form._on_callsign_type() or form.callsign_entry["values"])
+        form.callsign_entry.event_generate("<<ComboboxSelected>>")
+        form.vars["callsign"].set("R1ABC")
+        form.vars["band"].set("20m")
+        form.vars["mode"].set("SSB")
+        form.worked.refresh()
+        self.assertIn("дубль", form.worked.label.cget("text"))
+
+    def test_runtime_translation_of_table_headings_and_filters(self):
+        self.app.on_close()
+        rl.set_language("en")
+        with mock.patch.object(
+            rl.LookupSettings, "load",
+            return_value=rl.LookupSettings(language="en"),
+        ):
+            root = tk.Tk()
+            root.withdraw()
+            self.app = rl.RadioLogApp(root, Path(self.tmp.name) / "en.db")
+        headings = [
+            self.app.tree.heading(c, "text") for c in self.app.tree["columns"]
+        ]
+        self.assertIn("Date", " ".join(headings))
+        self.assertIn("Callsign", " ".join(headings))
+        self.assertNotIn("Дата", " ".join(headings))
+        self.assertEqual(
+            (self.app.band_var.get(), self.app.mode_var.get(), self.app.qsl_var.get()),
+            ("All", "All", "All"),
+        )
+        panel = self.app.cluster_panel
+        cluster_headings = [
+            panel.tree.heading(c, "text") for c in panel.tree["columns"]
+        ]
+        self.assertIn("Callsign", " ".join(cluster_headings))
+        self.assertEqual(panel.band_var.get(), "All")
+        self.assertEqual(rl.compass_point(0), "N")
+        stats = rl.StatsWindow(self.app)
+        notebook = None
+        def find(w):
+            nonlocal notebook
+            for child in w.winfo_children():
+                if child.winfo_class() == "TNotebook":
+                    notebook = child
+                    return
+                find(child)
+        find(stats)
+        self.assertIsNotNone(notebook)
+        self.assertIn("Bands", [notebook.tab(i, "text") for i in range(len(notebook.tabs()))])
+        stats.destroy()
+        self.app.reset_filters()
+        self.assertEqual(self.app.band_var.get(), "All")
+
+    def test_theme_and_scale_settings(self):
+        self.app.set_theme("system")
+        self.assertIn(self.app.theme, rl.THEMES)
+        self.assertEqual(self.app.settings.theme, "system")
+        self.app.set_theme("dark")
+        self.assertEqual(self.app.theme, "dark")
+        self.assertEqual(
+            set(rl.UI_SCALES), {90, 100, 110, 125}
+        )
 
 
 if __name__ == "__main__":
